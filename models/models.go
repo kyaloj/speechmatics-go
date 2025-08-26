@@ -25,13 +25,40 @@ type BatchJob struct {
 
 // TranscriptResult represents the result of a transcription
 type TranscriptResult struct {
-	ID       string    `json:"id"`
-	JobID    string    `json:"job_id"`
-	Text     string    `json:"text"`
-	Language string    `json:"language"`
-	Duration float64   `json:"duration"`
-	Words    []Word    `json:"words,omitempty"`
-	Speakers []Speaker `json:"speakers,omitempty"`
+	Format   string                 `json:"format"`
+	Job      JobInfo                `json:"job"`
+	Metadata map[string]interface{} `json:"metadata,omitempty"`
+	Results  []TranscriptItem       `json:"results,omitempty"`
+}
+
+// JobInfo represents information about a transcription job
+type JobInfo struct {
+	ID        string  `json:"id"`
+	CreatedAt string  `json:"created_at"`
+	DataName  string  `json:"data_name"`
+	Duration  float64 `json:"duration"`
+	Status    string  `json:"status"`
+}
+
+// TranscriptItem represents an item in the transcript results array
+type TranscriptItem struct {
+	Type         string           `json:"type"`
+	StartTime    float64          `json:"start_time,omitempty"`
+	EndTime      float64          `json:"end_time,omitempty"`
+	Alternatives []Alternative    `json:"alternatives,omitempty"`
+	EntityClass  string           `json:"entity_class,omitempty"`
+	SpokenForm   []TranscriptItem `json:"spoken_form,omitempty"`
+	WrittenForm  []TranscriptItem `json:"written_form,omitempty"`
+	AttachesTo   string           `json:"attaches_to,omitempty"`
+	IsEOS        bool             `json:"is_eos,omitempty"`
+}
+
+// Alternative represents an alternative transcription for a word
+type Alternative struct {
+	Confidence float64 `json:"confidence"`
+	Content    string  `json:"content"`
+	Language   string  `json:"language,omitempty"`
+	Speaker    string  `json:"speaker,omitempty"`
 }
 
 // Word represents a word in the transcript

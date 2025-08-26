@@ -86,7 +86,10 @@ func TestBatchClientSubmitJob(t *testing.T) {
 	client := NewBatchClient(connection)
 
 	config := models.BatchTranscriptionConfig{
-		Language: "en",
+		Type: "transcription",
+		TranscriptionConfig: models.TranscriptionConfig{
+			Language: "en",
+		},
 	}
 
 	// Test successful submission
@@ -176,9 +179,9 @@ func TestBatchClientGetJobStatus(t *testing.T) {
 				t.Fatalf("GetJobStatus failed: %v", err)
 			}
 
-			// status is already map[string]interface{}, no need for type assertion
-			if statusStr, ok := status["status"].(string); ok && statusStr != tt.expectedStatus {
-				t.Errorf("Expected status %s, got %s", tt.expectedStatus, statusStr)
+			// Status is now returned directly as a string
+			if status != tt.expectedStatus {
+				t.Errorf("Expected status %s, got %s", tt.expectedStatus, status)
 			}
 		})
 	}

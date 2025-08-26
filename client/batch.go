@@ -186,18 +186,14 @@ func (bc *BatchClient) SubmitJob(audioPath string, config models.BatchTranscript
 // GetJobStatus retrieves the status of a batch transcription job.
 //
 // This method polls the Speechmatics API to check the current status of a transcription job
-// that was previously submitted using SubmitJob. The status information includes whether
-// the job is running, completed, or failed, along with any available results.
+// that was previously submitted using SubmitJob. It extracts just the status string (e.g., "running", "done")
+// from the job info to make it easier to check for completion.
 //
 // Parameters:
 //   - jobID: The unique job identifier returned by SubmitJob
 //
 // Returns:
-//   - map[string]interface{}: A map containing job status information, including:
-//   - "status": Current job status (e.g., "running", "completed", "failed")
-//   - "progress": Progress percentage (if available)
-//   - "results": Transcription results (when completed)
-//   - Other job-specific metadata
+//   - string: The job status (e.g., "running", "done", "failed")
 //   - error: An error if the request fails or the job ID is invalid
 //
 // Example:
@@ -206,17 +202,81 @@ func (bc *BatchClient) SubmitJob(audioPath string, config models.BatchTranscript
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
-//	if status["status"] == "completed" {
-//	    fmt.Printf("Job completed: %+v\n", status)
+//	if status == "done" {
+//	    // Get the transcription results
+//	    results, err := client.GetTranscriptionResults(jobID)
 //	}
 //
 // Notes:
 //   - This method should be called periodically to poll for job completion
 //   - The polling interval should be reasonable (e.g., 5-10 seconds) to avoid rate limiting
-//   - Status responses may include partial results before job completion
-//   - Failed jobs will have status "failed" with error details in the response
-func (bc *BatchClient) GetJobStatus(jobID string) (map[string]interface{}, error) {
+//   - Common status values: "running", "done", "failed"
+func (bc *BatchClient) GetJobStatus(jobID string) (string, error) {
 	url := fmt.Sprintf("%s/jobs/%s", bc.settings.BaseURL, jobID)
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to create request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+bc.settings.APIKey)
+
+	resp, err := bc.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("failed to execute request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("API request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	// Parse the response which has a nested structure
+	var response struct {
+		Job struct {
+			Status string `json:"status"`
+		} `json:"job"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return "", fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	return response.Job.Status, nil
+}
+
+// GetTranscriptionResults retrieves the transcription results for a completed job.
+//
+// This method fetches the full transcription results for a job that has been completed.
+// It should be called after confirming the job status is "done" using GetJobStatus.
+//
+// Parameters:
+//   - jobID: The unique job identifier returned by SubmitJob
+//
+// Returns:
+//   - *models.TranscriptResult: A struct containing the full transcription results
+//   - error: An error if the request fails or the job ID is invalid
+//
+// Example:
+//
+//	status, err := client.GetJobStatus(jobID)
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
+//	if status["job"].(map[string]interface{})["status"] == "done" {
+//	    results, err := client.GetTranscriptionResults(jobID)
+//	    if err != nil {
+//	        log.Fatal(err)
+//	    }
+//	    fmt.Printf("Transcription completed with %d results\n", len(results.Results))
+//	}
+//
+// Notes:
+//   - This method should only be called after the job status is "done"
+//   - The returned results include detailed information such as start/end times,
+//     confidence scores, and any additional metadata requested in the job configuration
+func (bc *BatchClient) GetTranscriptionResults(jobID string) (*models.TranscriptResult, error) {
+	url := fmt.Sprintf("%s/jobs/%s/transcript", bc.settings.BaseURL, jobID)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
@@ -235,10 +295,10 @@ func (bc *BatchClient) GetJobStatus(jobID string) (map[string]interface{}, error
 		return nil, fmt.Errorf("API request failed with status %d: %s", resp.StatusCode, string(body))
 	}
 
-	var status map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+	var result models.TranscriptResult
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, fmt.Errorf("failed to decode response: %w", err)
 	}
 
-	return status, nil
+	return &result, nil
 }
