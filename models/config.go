@@ -88,6 +88,12 @@ type TranscriptionConfig struct {
 	OperatingPoint string `json:"operating_point,omitempty"`
 }
 
+// SentimentAnalysisConfig holds configuration options for sentiment analysis.
+// This is an empty struct as the API only needs its presence to enable sentiment analysis.
+type SentimentAnalysisConfig struct {
+	// Currently, Speechmatics API uses an empty object for sentiment_analysis_config
+}
+
 // AdditionalVocabItem represents a custom vocabulary item with content.
 type AdditionalVocabItem struct {
 	// Content is the actual vocabulary word or phrase
@@ -101,6 +107,7 @@ type AdditionalVocabItem struct {
 // Fields:
 //   - Type: The type of job ("transcription" is the standard value)
 //   - TranscriptionConfig: Nested configuration for transcription-specific options
+//   - SentimentAnalysisConfig: Enables sentiment analysis (empty struct is sufficient)
 //
 // Example:
 //
@@ -111,14 +118,17 @@ type AdditionalVocabItem struct {
 //	        Diarization:     "speaker",
 //	        AdditionalVocab: []AdditionalVocabItem{{Content: "Speechmatics"}, {Content: "transcription"}},
 //	        EnableEntities:  true,
-//	        OperatingPoint:  "standard",
 //	    },
+//	    SentimentAnalysisConfig: SentimentAnalysisConfig{},
 //	}
 type BatchTranscriptionConfig struct {
 	// Type specifies the type of job (typically "transcription")
 	Type string `json:"type"`
 	// TranscriptionConfig contains the nested transcription configuration options
 	TranscriptionConfig TranscriptionConfig `json:"transcription_config"`
+	// SentimentAnalysisConfig enables sentiment analysis when present
+	// An empty struct is sufficient to enable sentiment analysis
+	SentimentAnalysisConfig *SentimentAnalysisConfig `json:"sentiment_analysis_config,omitempty"`
 }
 
 // RealtimeTranscriptionConfig holds configuration options for real-time transcription.

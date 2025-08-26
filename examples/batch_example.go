@@ -288,9 +288,9 @@ func main() {
 		config.TranscriptionConfig.Diarization = "speaker"
 	}
 
-	// Set operating point for sentiment analysis if enabled
+	// Enable sentiment analysis if requested
 	if sentiment {
-		config.TranscriptionConfig.OperatingPoint = "standard"
+		config.SentimentAnalysisConfig = &models.SentimentAnalysisConfig{}
 	}
 
 	// Enable entities if requested
@@ -303,9 +303,6 @@ func main() {
 
 	fmt.Println("Configuration includes:")
 	fmt.Printf("- Sentiment analysis: %v\n", sentiment)
-	if sentiment {
-		fmt.Printf("- Operating point: %s\n", config.TranscriptionConfig.OperatingPoint)
-	}
 	fmt.Printf("- Language: %s\n", config.TranscriptionConfig.Language)
 	fmt.Printf("- Diarization: %s\n", config.TranscriptionConfig.Diarization)
 	fmt.Printf("- Additional vocabulary: %v\n", config.TranscriptionConfig.AdditionalVocab)
@@ -340,7 +337,13 @@ func main() {
 				log.Fatalf("Failed to get results: %v", err)
 			}
 
-			fmt.Printf("Transcription completed. Results: %+v\n", results)
+			// Marshal the results to pretty-printed JSON for better readability
+			resultJSON, err := json.MarshalIndent(results, "", "  ")
+			if err != nil {
+				log.Printf("Error marshaling results to JSON: %v", err)
+			} else {
+				fmt.Printf("Transcription completed. Results:\n%s\n", string(resultJSON))
+			}
 			break
 		} else if status == "failed" {
 			log.Fatal("Transcription job failed")
