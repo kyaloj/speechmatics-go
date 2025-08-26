@@ -73,24 +73,60 @@ func (t *AuthToken) IsExpired(threshold time.Duration) bool {
 //   - DiarizationEnabled: Enable speaker diarization to identify different speakers
 //   - PunctuationOverhaul: Apply advanced punctuation processing
 //   - AdditionalVocab: List of custom vocabulary words to improve recognition accuracy
+//   - SentimentAnalysisEnabled: Enable sentiment analysis to detect emotional tone
+//   - SentimentSensitivity: Sensitivity level for sentiment analysis ("low", "medium", "high")
+//   - AudioFormat: Audio file format specification (e.g., "wav", "mp3", "flac")
+//   - ChannelCount: Number of audio channels (1 for mono, 2 for stereo)
+//   - EnableEntities: Enable named entity recognition in transcription
+//   - EnableTopics: Enable topic detection and classification
+//   - OperatingPoint: Accuracy vs speed trade-off ("enhanced", "standard")
+//   - OutputFormat: Output format for results ("txt", "srt", "vtt", "json")
 //
 // Example:
 //
 //	config := BatchTranscriptionConfig{
-//	    Language:           "en",
-//	    DiarizationEnabled: true,
-//	    PunctuationOverhaul: true,
-//	    AdditionalVocab:    []string{"Speechmatics", "transcription"},
+//	    Language:                 "en",
+//	    DiarizationEnabled:       true,
+//	    PunctuationOverhaul:      true,
+//	    AdditionalVocab:         []string{"Speechmatics", "transcription"},
+//	    SentimentAnalysisEnabled: true,
+//	    SentimentSensitivity:     "medium",
+//	    AudioFormat:              "wav",
+//	    ChannelCount:             2,
+//	    EnableEntities:           true,
+//	    EnableTopics:             false,
+//	    OperatingPoint:           "standard",
+//	    OutputFormat:             "json",
 //	}
 type BatchTranscriptionConfig struct {
 	// Language specifies the language code for transcription (e.g., "en" for English).
-	Language string
+	Language string `json:"language"`
 	// DiarizationEnabled indicates whether speaker diarization should be performed.
-	DiarizationEnabled bool
+	DiarizationEnabled bool `json:"diarization_enabled,omitempty"`
 	// PunctuationOverhaul indicates whether advanced punctuation should be applied.
-	PunctuationOverhaul bool
+	PunctuationOverhaul bool `json:"punctuation_overhaul,omitempty"`
 	// AdditionalVocab provides a list of custom vocabulary words to improve recognition.
-	AdditionalVocab []string
+	AdditionalVocab []string `json:"additional_vocab,omitempty"`
+	// SentimentAnalysisEnabled indicates whether sentiment analysis should be performed.
+	// When enabled, the API will analyze the emotional tone of the transcribed content.
+	SentimentAnalysisEnabled bool `json:"sentiment_analysis_enabled,omitempty"`
+	// SentimentSensitivity sets the sensitivity level for sentiment analysis.
+	// Valid values: "low", "medium", "high". Only used when SentimentAnalysisEnabled is true.
+	SentimentSensitivity string `json:"sentiment_sensitivity,omitempty"`
+	// AudioFormat specifies the audio file format (e.g., "wav", "mp3", "flac").
+	AudioFormat string `json:"audio_format,omitempty"`
+	// ChannelCount specifies the number of audio channels (1 for mono, 2 for stereo).
+	ChannelCount int `json:"channel_count,omitempty"`
+	// EnableEntities enables named entity recognition in transcription output.
+	EnableEntities bool `json:"enable_entities,omitempty"`
+	// EnableTopics enables topic detection and classification in the transcription.
+	EnableTopics bool `json:"enable_topics,omitempty"`
+	// OperatingPoint sets the accuracy vs speed trade-off.
+	// Valid values: "enhanced" (higher accuracy), "standard" (balanced).
+	OperatingPoint string `json:"operating_point,omitempty"`
+	// OutputFormat specifies the format for transcription results.
+	// Valid values: "txt", "srt", "vtt", "json".
+	OutputFormat string `json:"output_format,omitempty"`
 }
 
 // RealtimeTranscriptionConfig holds configuration options for real-time transcription.
@@ -120,7 +156,6 @@ type RealtimeTranscriptionConfig struct {
 	// AdditionalVocab provides a list of custom vocabulary words to improve recognition.
 	AdditionalVocab []string
 }
-
 
 // RealtimeTranscript represents a real-time transcription result.
 // This contains the transcribed text and metadata about the transcription.

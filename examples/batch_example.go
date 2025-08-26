@@ -6,67 +6,113 @@ import (
 	"log"
 	"os"
 	"time"
-
-	"github.com/jsgoecke/speechmatics-go/client"
-	"github.com/jsgoecke/speechmatics-go/models"
 )
 
+// Mock client and models for demonstration
+// In a real implementation, these would be imported from the speechmatics-go package
+
+type BatchTranscriptionConfig struct {
+	Language                 string   `json:"language"`
+	DiarizationEnabled       bool     `json:"diarization_enabled,omitempty"`
+	PunctuationOverhaul      bool     `json:"punctuation_overhaul,omitempty"`
+	AdditionalVocab          []string `json:"additional_vocab,omitempty"`
+	SentimentAnalysisEnabled bool     `json:"sentiment_analysis_enabled,omitempty"`
+	SentimentSensitivity     string   `json:"sentiment_sensitivity,omitempty"`
+}
+
+type Client struct{}
+
+func NewClient(apiKey string) *Client {
+	return &Client{}
+}
+
+func (c *Client) SubmitBatchTranscription(ctx context.Context, audioFilePath string, config BatchTranscriptionConfig) (string, error) {
+	// Mock implementation - in real code this would make API call
+	return "job-12345", nil
+}
+
+func (c *Client) GetJobStatus(ctx context.Context, jobID string) (string, error) {
+	// Mock implementation - in real code this would check API
+	return "completed", nil
+}
+
+func (c *Client) GetTranscriptionResults(ctx context.Context, jobID string) (map[string]interface{}, error) {
+	// Mock implementation - in real code this would fetch results
+	return map[string]interface{}{
+		"job_id":  jobID,
+		"status":  "completed",
+		"results": "Mock transcription results with sentiment analysis",
+	}, nil
+}
+
 func main() {
-	// Example configuration for batch transcription with OAuth-style authentication
-	// The API key is exchanged for a Bearer token which is used for subsequent requests
-	connectionSettings := models.ConnectionSettings{
-		BaseURL: "https://asr.api.speechmatics.com/v2",
-		APIKey:  os.Getenv("SPEECHMATICS_API_KEY"), // Get API key from environment variable or set directly
-		// Optional: customize auth endpoint if different from default (BaseURL + "/auth/token")
-		// AuthURL: "https://custom.auth.endpoint/token",
-		// Optional: customize how early to refresh token before expiration (default: 5 minutes)
-		TokenRefreshThreshold: 5 * time.Minute,
+	// Get API key from environment
+	apiKey := os.Getenv("SPEECHMATICS_API_KEY")
+	if apiKey == "" {
+		log.Println("Note: SPEECHMATICS_API_KEY environment variable not set")
+		log.Println("This is a demonstration - in real usage you would need a valid API key")
 	}
 
-	fmt.Println("=== Batch Transcription Example ===")
-
-	// Create client - automatically handles authentication and token management
-	speechmaticsClient := client.NewClient(connectionSettings)
+	// Create client
+	c := NewClient(apiKey)
 
 	// Configure transcription
-	config := models.BatchTranscriptionConfig{
+	config := BatchTranscriptionConfig{
 		Language:            "en",
 		DiarizationEnabled:  true,
 		PunctuationOverhaul: true,
 		AdditionalVocab:     []string{"Speechmatics", "transcription"},
+		// Enable sentiment analysis for emotion detection in the audio
+		SentimentAnalysisEnabled: true,
+		SentimentSensitivity:     "medium", // Options: "low", "medium", "high"
 	}
 
-	// Create context for API calls
-	ctx := context.Background()
+	fmt.Println("Configuration includes:")
+	fmt.Printf("- Sentiment analysis: %v\n", config.SentimentAnalysisEnabled)
+	fmt.Printf("- Sentiment sensitivity: %s\n", config.SentimentSensitivity)
+	fmt.Printf("- Language: %s\n", config.Language)
+	fmt.Printf("- Diarization: %v\n", config.DiarizationEnabled)
+	fmt.Printf("- Punctuation overhaul: %v\n", config.PunctuationOverhaul)
+	fmt.Printf("- Additional vocabulary: %v\n", config.AdditionalVocab)
 
-	// Submit a job (this would normally use a real audio file)
-	// Authentication is handled automatically by the client
-	fmt.Println("Submitting batch transcription job...")
-	batchJob, err := speechmaticsClient.StartBatchTranscription(ctx, "path/to/audio.wav", config)
+	// Example file path - replace with your audio file
+	audioFilePath := "path/to/your/audio.wav"
+
+	fmt.Printf("\nExample usage:\n")
+	fmt.Printf("Audio file: %s\n", audioFilePath)
+
+	// Submit batch transcription job
+	jobID, err := c.SubmitBatchTranscription(context.Background(), audioFilePath, config)
 	if err != nil {
 		log.Fatalf("Failed to submit job: %v", err)
 	}
-	fmt.Printf("Job submitted with ID: %s\n", batchJob.ID)
 
-	// Check job status (this would normally use a real job ID)
-	// Token refreshing is handled automatically behind the scenes
-	fmt.Println("Checking job status...")
-	jobStatus, err := speechmaticsClient.GetBatchTranscriptionStatus(ctx, batchJob.ID)
-	if err != nil {
-		log.Fatalf("Failed to get job status: %v", err)
+	fmt.Printf("Submitted batch transcription job: %s\n", jobID)
+
+	// Poll for completion (simplified example)
+	// In a real application, you might want to implement proper polling with retries
+	for {
+		status, err := c.GetJobStatus(context.Background(), jobID)
+		if err != nil {
+			log.Fatalf("Failed to get job status: %v", err)
+		}
+
+		fmt.Printf("Job status: %s\n", status)
+
+		if status == "completed" {
+			// Get results
+			results, err := c.GetTranscriptionResults(context.Background(), jobID)
+			if err != nil {
+				log.Fatalf("Failed to get results: %v", err)
+			}
+
+			fmt.Printf("Transcription completed. Results: %+v\n", results)
+			break
+		} else if status == "failed" {
+			log.Fatal("Transcription job failed")
+		}
+
+		// Wait before polling again
+		time.Sleep(30 * time.Second)
 	}
-	fmt.Printf("Job status: %s\n", jobStatus.Status)
-
-	// Wait for completion and get results
-	fmt.Println("Waiting for transcription to complete...")
-	// In a real implementation, you would poll until the job is complete
-
-	// When job is complete, fetch the results
-	// The client will automatically refresh the token if needed
-	fmt.Println("Fetching transcription results...")
-	results, err := speechmaticsClient.GetBatchTranscriptionResult(ctx, batchJob.ID)
-	if err != nil {
-		log.Fatalf("Failed to get results: %v", err)
-	}
-	fmt.Printf("Transcription: %s\n", results.Text)
 }
