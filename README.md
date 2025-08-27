@@ -14,7 +14,7 @@ A comprehensive Go client library for the Speechmatics real-time speech-to-text 
 ## Installation
 
 ```bash
-go get github.com/yourusername/speechmatics-go
+go get github.com/jsgoecke/speechmatics-go
 ```
 
 ## Quick Start
