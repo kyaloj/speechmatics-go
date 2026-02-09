@@ -1941,3 +1941,804 @@ func TestBatchE2E_ListJobsNoParams(t *testing.T) {
 		t.Errorf("expected no query params, got: %q", receivedPath)
 	}
 }
+
+// ---------- RunE end-to-end tests ----------
+//
+// These tests exercise the actual cobra RunE functions (runBatchStatus,
+// runBatchTranscript, runBatchList, runBatchDelete, runBatchSubmit,
+// fetchAndOutputTranscript) against httptest mock servers.
+//
+// They rely on the saveAndClearFlags helper from config_test.go.
+
+// setupRunnerTest saves global flags, sets the minimum required globals
+// for a batch RunE function to work against the given server, and clears
+// interfering env vars. It returns a restore function that must be deferred.
+func setupRunnerTest(t *testing.T, serverURL string) func() {
+	t.Helper()
+	restore := saveAndClearFlags()
+
+	t.Setenv("SPEECHMATICS_API_KEY", "")
+	t.Setenv("SPEECHMATICS_BATCH_URL", "")
+	t.Setenv("SPEECHMATICS_RT_URL", "")
+
+	flagAPIKey = "test-key"
+	flagBatchURL = serverURL + "/v2"
+	flagConfig = "/tmp/nonexistent-speechmatics-config.yaml"
+
+	return restore
+}
+
+func TestRunBatchStatus_E2E(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := batchStatusCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+
+	err := cmd.RunE(cmd, nil)
+	if err != nil {
+		t.Fatalf("runBatchStatus returned unexpected error: %v", err)
+	}
+}
+
+func TestRunBatchStatus_JSON(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	flagOutput = "json"
+
+	cmd := batchStatusCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchStatus returned unexpected error: %v", err)
+		}
+	})
+
+	// Verify the output is valid JSON containing the job ID.
+	if !strings.Contains(output, "test-job-123") {
+		t.Errorf("expected JSON output to contain job ID, got: %s", output)
+	}
+	if !strings.Contains(output, "done") {
+		t.Errorf("expected JSON output to contain status \"done\", got: %s", output)
+	}
+
+	// Verify it parses as valid JSON.
+	var raw map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &raw); err != nil {
+		t.Fatalf("output is not valid JSON: %v\noutput: %s", err, output)
+	}
+}
+
+func TestRunBatchStatus_Table(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	flagOutput = "" // text/table mode
+
+	cmd := batchStatusCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchStatus returned unexpected error: %v", err)
+		}
+	})
+
+	// Table output should contain the column headers.
+	if !strings.Contains(output, "ID") {
+		t.Errorf("expected table output to contain \"ID\" header, got: %s", output)
+	}
+	if !strings.Contains(output, "STATUS") {
+		t.Errorf("expected table output to contain \"STATUS\" header, got: %s", output)
+	}
+	if !strings.Contains(output, "test-job-123") {
+		t.Errorf("expected table output to contain job ID, got: %s", output)
+	}
+}
+
+func TestRunBatchTranscript_JSON(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := batchTranscriptCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+	_ = cmd.Flags().Set("format", "json")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchTranscript returned unexpected error: %v", err)
+		}
+	})
+
+	// Verify valid JSON output.
+	var raw map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &raw); err != nil {
+		t.Fatalf("output is not valid JSON: %v\noutput: %s", err, output)
+	}
+	if _, ok := raw["format"]; !ok {
+		t.Error("expected JSON output to contain \"format\" key")
+	}
+	if _, ok := raw["results"]; !ok {
+		t.Error("expected JSON output to contain \"results\" key")
+	}
+}
+
+func TestRunBatchTranscript_Text(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := batchTranscriptCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+	_ = cmd.Flags().Set("format", "text")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchTranscript returned unexpected error: %v", err)
+		}
+	})
+
+	expected := "Hello, this is a test transcript."
+	if !strings.Contains(output, expected) {
+		t.Errorf("expected text output to contain %q, got: %q", expected, output)
+	}
+}
+
+func TestRunBatchTranscript_SRT(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := batchTranscriptCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+	_ = cmd.Flags().Set("format", "srt")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchTranscript returned unexpected error: %v", err)
+		}
+	})
+
+	if !strings.Contains(output, "00:00:00,000") {
+		t.Errorf("expected SRT output to contain timestamps, got: %q", output)
+	}
+	if !strings.Contains(output, "Hello, this is a test transcript.") {
+		t.Errorf("expected SRT output to contain transcript text, got: %q", output)
+	}
+}
+
+func TestRunBatchList_E2E(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := batchListCmd
+	// Reset flags to defaults.
+	_ = cmd.Flags().Set("limit", "0")
+	_ = cmd.Flags().Set("created-before", "")
+
+	err := cmd.RunE(cmd, nil)
+	if err != nil {
+		t.Fatalf("runBatchList returned unexpected error: %v", err)
+	}
+}
+
+func TestRunBatchList_JSON(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	flagOutput = "json"
+
+	cmd := batchListCmd
+	_ = cmd.Flags().Set("limit", "0")
+	_ = cmd.Flags().Set("created-before", "")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchList returned unexpected error: %v", err)
+		}
+	})
+
+	// Verify valid JSON array output.
+	var raw []interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &raw); err != nil {
+		t.Fatalf("output is not valid JSON array: %v\noutput: %s", err, output)
+	}
+	if len(raw) != 2 {
+		t.Errorf("expected 2 jobs in JSON output, got %d", len(raw))
+	}
+}
+
+func TestRunBatchList_Table(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	flagOutput = "" // text/table mode
+
+	cmd := batchListCmd
+	_ = cmd.Flags().Set("limit", "0")
+	_ = cmd.Flags().Set("created-before", "")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchList returned unexpected error: %v", err)
+		}
+	})
+
+	// Table output should contain the column headers and both job IDs.
+	if !strings.Contains(output, "ID") {
+		t.Errorf("expected table output to contain \"ID\" header, got: %s", output)
+	}
+	if !strings.Contains(output, "test-job-123") {
+		t.Errorf("expected table output to contain first job ID, got: %s", output)
+	}
+	if !strings.Contains(output, "test-job-456") {
+		t.Errorf("expected table output to contain second job ID, got: %s", output)
+	}
+}
+
+func TestRunBatchDelete_E2E(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := batchDeleteCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+	_ = cmd.Flags().Set("force", "false")
+
+	err := cmd.RunE(cmd, nil)
+	if err != nil {
+		t.Fatalf("runBatchDelete returned unexpected error: %v", err)
+	}
+}
+
+func TestRunBatchDelete_Force(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := batchDeleteCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+	_ = cmd.Flags().Set("force", "true")
+
+	err := cmd.RunE(cmd, nil)
+	if err != nil {
+		t.Fatalf("runBatchDelete (force) returned unexpected error: %v", err)
+	}
+}
+
+func TestRunBatchDelete_Quiet(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	flagQuiet = true
+
+	cmd := batchDeleteCmd
+	_ = cmd.Flags().Set("job-id", "test-job-123")
+	_ = cmd.Flags().Set("force", "false")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchDelete returned unexpected error: %v", err)
+		}
+	})
+
+	trimmed := strings.TrimSpace(output)
+	if trimmed != "test-job-123" {
+		t.Errorf("expected quiet output to be job ID %q, got %q", "test-job-123", trimmed)
+	}
+}
+
+func TestRunBatchSubmit_WithFile(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	// Create a temporary audio file.
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio data for submit test"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+
+	// Note: In non-terminal, non-quiet mode, printStatus writes to stderr
+	// (and is suppressed when not a terminal). So we verify no error and
+	// capture stderr for the status message.
+	stderrOutput := captureStderr(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchSubmit returned unexpected error: %v", err)
+		}
+	})
+
+	// printStatus is suppressed when stdout is not a terminal, so stderr
+	// may be empty. The key assertion is that the function ran without error.
+	_ = stderrOutput
+}
+
+func TestRunBatchSubmit_WithURL(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-url", "https://example.com/audio.wav")
+
+	// In non-terminal mode, printStatus is suppressed. The key assertion is
+	// that the function completes without error (successful submission).
+	err := cmd.RunE(cmd, nil)
+	if err != nil {
+		t.Fatalf("runBatchSubmit returned unexpected error: %v", err)
+	}
+}
+
+func TestRunBatchSubmit_Quiet(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	flagQuiet = true
+
+	// Create a temporary audio file.
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio data"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchSubmit returned unexpected error: %v", err)
+		}
+	})
+
+	// In quiet mode, only the job ID should be printed.
+	trimmed := strings.TrimSpace(output)
+	if trimmed != "test-job-123" {
+		t.Errorf("expected quiet output to be just job ID %q, got %q", "test-job-123", trimmed)
+	}
+}
+
+func TestRunBatchSubmit_WithFetchAuthHeaders(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-url", "https://example.com/audio.wav")
+	_ = cmd.Flags().Set("fetch-auth-header", "Authorization: Bearer abc123")
+
+	err := cmd.RunE(cmd, nil)
+	if err != nil {
+		t.Fatalf("runBatchSubmit returned unexpected error: %v", err)
+	}
+}
+
+func TestRunBatchSubmit_Wait(t *testing.T) {
+	// Create a mock server that transitions from "running" to "done" on the
+	// second status poll, then serves a transcript.
+	callCount := 0
+
+	mux := http.NewServeMux()
+
+	// POST /v2/jobs - submit.
+	mux.HandleFunc("/v2/jobs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "wait-job-123"})
+			return
+		}
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+
+	// GET /v2/jobs/wait-job-123 - status (first call returns running, second returns done).
+	mux.HandleFunc("/v2/jobs/wait-job-123", func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		status := "running"
+		if callCount >= 2 {
+			status = "done"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"job": map[string]interface{}{
+				"id":         "wait-job-123",
+				"status":     status,
+				"created_at": "2024-01-01T00:00:00Z",
+				"data_name":  "test.wav",
+				"duration":   5.0,
+			},
+		})
+	})
+
+	// GET /v2/jobs/wait-job-123/transcript - transcript.
+	mux.HandleFunc("/v2/jobs/wait-job-123/transcript", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "Waited transcript output")
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	// Create a temporary audio file.
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio data"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+	_ = cmd.Flags().Set("wait", "true")
+	_ = cmd.Flags().Set("format", "text")
+	_ = cmd.Flags().Set("poll-interval", "50ms")
+	_ = cmd.Flags().Set("timeout", "5s")
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchSubmit --wait returned unexpected error: %v", err)
+		}
+	})
+
+	if !strings.Contains(output, "Waited transcript output") {
+		t.Errorf("expected transcript output, got: %q", output)
+	}
+}
+
+func TestRunBatchSubmit_WaitRejected(t *testing.T) {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/v2/jobs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "rejected-job"})
+			return
+		}
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+
+	mux.HandleFunc("/v2/jobs/rejected-job", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"job": map[string]interface{}{
+				"id":     "rejected-job",
+				"status": "rejected",
+			},
+		})
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+	_ = cmd.Flags().Set("wait", "true")
+	_ = cmd.Flags().Set("poll-interval", "50ms")
+	_ = cmd.Flags().Set("timeout", "2s")
+
+	err = cmd.RunE(cmd, nil)
+	if err == nil {
+		t.Fatal("expected error for rejected job, got nil")
+	}
+	if !strings.Contains(err.Error(), "rejected") {
+		t.Errorf("expected error to mention 'rejected', got: %q", err.Error())
+	}
+}
+
+func TestRunBatchSubmit_WaitDeleted(t *testing.T) {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/v2/jobs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "deleted-job"})
+			return
+		}
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+
+	mux.HandleFunc("/v2/jobs/deleted-job", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"job": map[string]interface{}{
+				"id":     "deleted-job",
+				"status": "deleted",
+			},
+		})
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+	_ = cmd.Flags().Set("wait", "true")
+	_ = cmd.Flags().Set("poll-interval", "50ms")
+	_ = cmd.Flags().Set("timeout", "2s")
+
+	err = cmd.RunE(cmd, nil)
+	if err == nil {
+		t.Fatal("expected error for deleted job, got nil")
+	}
+	if !strings.Contains(err.Error(), "deleted") {
+		t.Errorf("expected error to mention 'deleted', got: %q", err.Error())
+	}
+}
+
+func TestRunBatchSubmit_WaitTimeout(t *testing.T) {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/v2/jobs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "timeout-job"})
+			return
+		}
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+
+	// Always return "running" status to trigger a timeout.
+	mux.HandleFunc("/v2/jobs/timeout-job", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"job": map[string]interface{}{
+				"id":     "timeout-job",
+				"status": "running",
+			},
+		})
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+	_ = cmd.Flags().Set("wait", "true")
+	_ = cmd.Flags().Set("poll-interval", "50ms")
+	_ = cmd.Flags().Set("timeout", "200ms")
+
+	err = cmd.RunE(cmd, nil)
+	if err == nil {
+		t.Fatal("expected timeout error, got nil")
+	}
+	if !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("expected error to mention 'timed out', got: %q", err.Error())
+	}
+}
+
+func TestRunBatchSubmit_Verbose(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := setupRunnerTest(t, server.URL)
+	defer restore()
+
+	flagVerbose = true
+
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio data"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+
+	stderrOutput := captureStderr(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchSubmit returned unexpected error: %v", err)
+		}
+	})
+
+	if !strings.Contains(stderrOutput, "[DEBUG]") {
+		t.Errorf("expected verbose output to contain [DEBUG], got: %q", stderrOutput)
+	}
+}
+
+func TestRunBatchSubmit_NoAuth(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+	restore := saveAndClearFlags()
+	defer restore()
+
+	t.Setenv("SPEECHMATICS_API_KEY", "")
+	t.Setenv("SPEECHMATICS_BATCH_URL", "")
+	t.Setenv("SPEECHMATICS_RT_URL", "")
+
+	// No API key set -- should fail.
+	flagConfig = "/tmp/nonexistent-speechmatics-config.yaml"
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", "/tmp/nonexistent.wav")
+
+	err := cmd.RunE(cmd, nil)
+	if err == nil {
+		t.Fatal("expected error when no API key is available, got nil")
+	}
+	if !strings.Contains(err.Error(), "API key") {
+		t.Errorf("expected error to mention API key, got: %q", err.Error())
+	}
+}
+
+// TestFetchAndOutputTranscript_JSON tests the fetchAndOutputTranscript helper
+// with JSON format.
+func TestFetchAndOutputTranscript_JSON(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+
+	settings := client.ConnectionSettings{BatchURL: server.URL + "/v2"}
+	auth := &client.APIKeyAuth{APIKey: "test-key"}
+	bc := client.NewBatchClient(settings, auth)
+
+	cmd := newTestSubmitCmd()
+	_ = cmd.Flags().Set("format", "json")
+
+	output := captureStdout(t, func() {
+		err := fetchAndOutputTranscript(context.Background(), bc, "test-job-123", cmd)
+		if err != nil {
+			t.Fatalf("fetchAndOutputTranscript returned unexpected error: %v", err)
+		}
+	})
+
+	var raw map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &raw); err != nil {
+		t.Fatalf("output is not valid JSON: %v\noutput: %s", err, output)
+	}
+	if _, ok := raw["results"]; !ok {
+		t.Error("expected JSON output to contain \"results\" key")
+	}
+}
+
+// TestFetchAndOutputTranscript_Text tests the fetchAndOutputTranscript helper
+// with text format.
+func TestFetchAndOutputTranscript_Text(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+
+	settings := client.ConnectionSettings{BatchURL: server.URL + "/v2"}
+	auth := &client.APIKeyAuth{APIKey: "test-key"}
+	bc := client.NewBatchClient(settings, auth)
+
+	cmd := newTestSubmitCmd()
+	_ = cmd.Flags().Set("format", "text")
+
+	output := captureStdout(t, func() {
+		err := fetchAndOutputTranscript(context.Background(), bc, "test-job-123", cmd)
+		if err != nil {
+			t.Fatalf("fetchAndOutputTranscript returned unexpected error: %v", err)
+		}
+	})
+
+	if !strings.Contains(output, "Hello, this is a test transcript.") {
+		t.Errorf("expected text transcript in output, got: %q", output)
+	}
+}
+
+// TestFetchAndOutputTranscript_SRT tests the fetchAndOutputTranscript helper
+// with SRT format.
+func TestFetchAndOutputTranscript_SRT(t *testing.T) {
+	server := newBatchMockServer(t)
+	defer server.Close()
+
+	settings := client.ConnectionSettings{BatchURL: server.URL + "/v2"}
+	auth := &client.APIKeyAuth{APIKey: "test-key"}
+	bc := client.NewBatchClient(settings, auth)
+
+	cmd := newTestSubmitCmd()
+	_ = cmd.Flags().Set("format", "srt")
+
+	output := captureStdout(t, func() {
+		err := fetchAndOutputTranscript(context.Background(), bc, "test-job-123", cmd)
+		if err != nil {
+			t.Fatalf("fetchAndOutputTranscript returned unexpected error: %v", err)
+		}
+	})
+
+	if !strings.Contains(output, "00:00:00,000") {
+		t.Errorf("expected SRT timestamps in output, got: %q", output)
+	}
+	if !strings.Contains(output, "Hello, this is a test transcript.") {
+		t.Errorf("expected SRT transcript text in output, got: %q", output)
+	}
+}

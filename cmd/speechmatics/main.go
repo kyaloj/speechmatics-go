@@ -28,9 +28,10 @@ var (
 
 // rootCmd is the base command for the speechmatics CLI.
 var rootCmd = &cobra.Command{
-	Use:   "speechmatics",
-	Short: "Speechmatics speech-to-text CLI",
-	Long:  "Command-line interface for the Speechmatics speech-to-text API.\nSupports batch transcription, real-time streaming, and feature discovery.",
+	Use:     "speechmatics",
+	Short:   "Speechmatics speech-to-text CLI",
+	Long:    "Command-line interface for the Speechmatics speech-to-text API.\nSupports batch transcription, real-time streaming, and feature discovery.",
+	Version: version,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }

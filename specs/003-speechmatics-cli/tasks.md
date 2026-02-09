@@ -145,8 +145,8 @@
 
 - [X] T020 [P] Update README.md with CLI installation (`go install`), usage examples from quickstart.md, command reference
 - [X] T021 [P] Update CLAUDE.md with CLI architecture (cmd/speechmatics/ layout, cobra commands, config precedence)
-- [ ] T022 Run quality gate: `go vet ./...`, `go test -race ./...`, `go test -cover ./...` (>= 80%), verify no TODOs/FIXMEs, all exported symbols have Godoc comments
-- [ ] T023 Run quickstart.md validation: verify all example commands in quickstart.md compile and parse correctly (flag validation, not live API calls)
+- [X] T022 Run quality gate: `go vet ./...`, `go test -race ./...`, `go test -cover ./...` (>= 80%), verify no TODOs/FIXMEs, all exported symbols have Godoc comments
+- [X] T023 Run quickstart.md validation: verify all example commands in quickstart.md compile and parse correctly (flag validation, not live API calls)
 
 ---
 

@@ -230,3 +230,69 @@ func TestPrintFinal(t *testing.T) {
 		t.Errorf("expected %q, got %q", expected, output)
 	}
 }
+
+func TestPrintPartial(t *testing.T) {
+	// When stdout is a pipe (not a terminal), printPartial should write the
+	// text without a carriage return prefix.
+	output := captureStdout(t, func() {
+		printPartial("partial transcript")
+	})
+
+	expected := "partial transcript"
+	if output != expected {
+		t.Errorf("expected %q, got %q", expected, output)
+	}
+}
+
+func TestPrintPartial_MultipleUpdates(t *testing.T) {
+	// Verify that multiple printPartial calls accumulate text (when not a
+	// terminal, each call appends without \r).
+	output := captureStdout(t, func() {
+		printPartial("first ")
+		printPartial("second ")
+		printPartial("third")
+	})
+
+	expected := "first second third"
+	if output != expected {
+		t.Errorf("expected %q, got %q", expected, output)
+	}
+}
+
+func TestPrintStatus_QuietSuppresses(t *testing.T) {
+	oldQuiet := flagQuiet
+	flagQuiet = true
+	defer func() { flagQuiet = oldQuiet }()
+
+	output := captureStderr(t, func() {
+		printStatus("should not appear %s", "anywhere")
+	})
+
+	if output != "" {
+		t.Errorf("expected no output when flagQuiet is true, got: %q", output)
+	}
+}
+
+func TestPrintStatus_NonTerminal(t *testing.T) {
+	// When stdout is a pipe (not a terminal), printStatus should not print.
+	oldQuiet := flagQuiet
+	flagQuiet = false
+	defer func() { flagQuiet = oldQuiet }()
+
+	output := captureStderr(t, func() {
+		printStatus("status message %d", 42)
+	})
+
+	// In test context stdout is a pipe, so isTerminal() returns false.
+	// printStatus should suppress output.
+	if output != "" {
+		t.Errorf("expected no output when not a terminal, got: %q", output)
+	}
+}
+
+func TestIsTerminal(t *testing.T) {
+	// When running in tests, stdout is a pipe, so isTerminal should return false.
+	if isTerminal() {
+		t.Error("expected isTerminal() to return false when stdout is a pipe")
+	}
+}
