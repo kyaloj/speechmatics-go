@@ -19,8 +19,8 @@
 
 **Purpose**: Project initialization, dependencies, and CLI skeleton
 
-- [ ] T001 Create `cmd/speechmatics/` directory and initialize Cobra root command with global flags (--api-key, --batch-url, --rt-url, --auth-mode, --jwt-ttl, --jwt-type, --config, --output, --quiet, --verbose) and version subcommand in `cmd/speechmatics/main.go`
-- [ ] T002 Add `github.com/spf13/cobra` and `gopkg.in/yaml.v3` dependencies via `go get`
+- [X] T001 Create `cmd/speechmatics/` directory and initialize Cobra root command with global flags (--api-key, --batch-url, --rt-url, --auth-mode, --jwt-ttl, --jwt-type, --config, --output, --quiet, --verbose) and version subcommand in `cmd/speechmatics/main.go`
+- [X] T002 Add `github.com/spf13/cobra` and `gopkg.in/yaml.v3` dependencies via `go get`
 
 ---
 
@@ -30,11 +30,11 @@
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T003 [P] Implement YAML config file loading and flag/env/config precedence merging in `cmd/speechmatics/config.go` — Config struct with yaml tags, `loadConfig()` reads from `~/.speechmatics/config.yaml` or `--config` path, `resolveValue()` implements flag > env > config > default precedence
-- [ ] T004 [P] Implement config tests in `cmd/speechmatics/config_test.go` — test precedence (flag > env > config > default), missing config file graceful handling, invalid YAML error, custom config path, all config fields
-- [ ] T005 [P] Implement output formatting helpers in `cmd/speechmatics/output.go` — `isTerminal()` detection via `os.Stdout.Stat()`, `printJSON()` for `--output json`, `printTable()` for human-readable tables, `printQuiet()` for `--quiet` mode, `printVerbose()` for `--verbose` debug output to stderr
-- [ ] T006 [P] Implement output tests in `cmd/speechmatics/output_test.go` — test JSON output, table formatting, quiet mode suppression, verbose stderr output, non-terminal detection
-- [ ] T007 Implement auth resolution helper in `cmd/speechmatics/config.go` — `resolveAuth()` creates `client.APIKeyAuth` or `client.JWTAuth` based on `--auth-mode` flag, wires `ConnectionSettings` with resolved values
+- [X] T003 [P] Implement YAML config file loading and flag/env/config precedence merging in `cmd/speechmatics/config.go` — Config struct with yaml tags, `loadConfig()` reads from `~/.speechmatics/config.yaml` or `--config` path, `resolveValue()` implements flag > env > config > default precedence
+- [X] T004 [P] Implement config tests in `cmd/speechmatics/config_test.go` — test precedence (flag > env > config > default), missing config file graceful handling, invalid YAML error, custom config path, all config fields
+- [X] T005 [P] Implement output formatting helpers in `cmd/speechmatics/output.go` — `isTerminal()` detection via `os.Stdout.Stat()`, `printJSON()` for `--output json`, `printTable()` for human-readable tables, `printQuiet()` for `--quiet` mode, `printVerbose()` for `--verbose` debug output to stderr
+- [X] T006 [P] Implement output tests in `cmd/speechmatics/output_test.go` — test JSON output, table formatting, quiet mode suppression, verbose stderr output, non-terminal detection
+- [X] T007 Implement auth resolution helper in `cmd/speechmatics/config.go` — `resolveAuth()` creates `client.APIKeyAuth` or `client.JWTAuth` based on `--auth-mode` flag, wires `ConnectionSettings` with resolved values
 
 **Checkpoint**: Foundation ready — config loads, output formats, auth resolves. User story implementation can begin.
 
@@ -48,12 +48,12 @@
 
 ### Tests for User Story 1
 
-- [ ] T008 [P] [US1] Write batch command tests in `cmd/speechmatics/batch_test.go` — test `batch submit` flag parsing (audio-file, language, all intelligence flags), config building (flag-to-BatchJobConfig mapping including --sentiment → &SentimentAnalysisConfig{}, --translate → TranslationConfig), submit with --wait (poll + retrieve), --format flag (json/text/srt), --quiet output (job ID only), --timeout and --poll-interval, input validation (missing file, missing language), API error handling (401, 429)
+- [X] T008 [P] [US1] Write batch command tests in `cmd/speechmatics/batch_test.go` — test `batch submit` flag parsing (audio-file, language, all intelligence flags), config building (flag-to-BatchJobConfig mapping including --sentiment → &SentimentAnalysisConfig{}, --translate → TranslationConfig), submit with --wait (poll + retrieve), --format flag (json/text/srt), --quiet output (job ID only), --timeout and --poll-interval, input validation (missing file, missing language), API error handling (401, 429)
 
 ### Implementation for User Story 1
 
-- [ ] T009 [US1] Implement `batch` command group and `batch submit` subcommand in `cmd/speechmatics/batch.go` — define all flags per contracts/cli-commands.md, implement `buildBatchJobConfig()` to translate flags into `models.BatchJobConfig`, implement `runBatchSubmit()` that opens audio file, calls `BatchClient.SubmitJob()`, optionally polls with `--wait` (default 5s interval, 30m timeout), retrieves transcript in requested format, handles SIGINT during polling
-- [ ] T010 [US1] Implement `batch status` and `batch transcript` subcommands in `cmd/speechmatics/batch.go` — `batch status --job-id` calls `GetJobStatus()` and formats output, `batch transcript --job-id --format` calls appropriate method (GetTranscriptionResult/GetTranscriptionText/GetTranscriptionSRT)
+- [X] T009 [US1] Implement `batch` command group and `batch submit` subcommand in `cmd/speechmatics/batch.go` — define all flags per contracts/cli-commands.md, implement `buildBatchJobConfig()` to translate flags into `models.BatchJobConfig`, implement `runBatchSubmit()` that opens audio file, calls `BatchClient.SubmitJob()`, optionally polls with `--wait` (default 5s interval, 30m timeout), retrieves transcript in requested format, handles SIGINT during polling
+- [X] T010 [US1] Implement `batch status` and `batch transcript` subcommands in `cmd/speechmatics/batch.go` — `batch status --job-id` calls `GetJobStatus()` and formats output, `batch transcript --job-id --format` calls appropriate method (GetTranscriptionResult/GetTranscriptionText/GetTranscriptionSRT)
 
 **Checkpoint**: `speechmatics batch submit --audio-file test.wav --language en --wait` works end-to-end. User Story 1 fully functional.
 
@@ -67,11 +67,11 @@
 
 ### Tests for User Story 2
 
-- [ ] T011 [P] [US2] Write real-time command tests in `cmd/speechmatics/realtime_test.go` — test flag parsing (audio-file, encoding, sample-rate, language, partials, translate, chunk-size), config building (flags → AudioFormat + RTTranscriptionConfig), stdin detection when no --audio-file, callback wiring (OnTranscript, OnPartialTranscript, OnTranslation, OnError), partial display with \r carriage return, graceful SIGINT handling (EndOfStream + 5s wait), EOF handling
+- [X] T011 [P] [US2] Write real-time command tests in `cmd/speechmatics/realtime_test.go` — test flag parsing (audio-file, encoding, sample-rate, language, partials, translate, chunk-size), config building (flags → AudioFormat + RTTranscriptionConfig), stdin detection when no --audio-file, callback wiring (OnTranscript, OnPartialTranscript, OnTranslation, OnError), partial display with \r carriage return, graceful SIGINT handling (EndOfStream + 5s wait), EOF handling
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Implement `rt` command group and `rt transcribe` subcommand in `cmd/speechmatics/realtime.go` — define all flags per contracts, implement `buildAudioFormat()` and `buildRTConfig()`, implement `runRTTranscribe()` that: resolves audio source (file or stdin), creates RealTimeClient, registers callbacks (OnTranscript prints new line, OnPartialTranscript overwrites with \r, OnTranslation prints with language prefix, OnError/OnWarning/OnInfo to stderr), calls Connect + StartRecognition, streams audio in configurable chunk-size, sends EndOfStream on EOF, waits for EndOfTranscript with context, handles SIGINT with 5s graceful shutdown timeout
+- [X] T012 [US2] Implement `rt` command group and `rt transcribe` subcommand in `cmd/speechmatics/realtime.go` — define all flags per contracts, implement `buildAudioFormat()` and `buildRTConfig()`, implement `runRTTranscribe()` that: resolves audio source (file or stdin), creates RealTimeClient, registers callbacks (OnTranscript prints new line, OnPartialTranscript overwrites with \r, OnTranslation prints with language prefix, OnError/OnWarning/OnInfo to stderr), calls Connect + StartRecognition, streams audio in configurable chunk-size, sends EndOfStream on EOF, waits for EndOfTranscript with context, handles SIGINT with 5s graceful shutdown timeout
 
 **Checkpoint**: `speechmatics rt transcribe --audio-file audio.raw --language en --encoding pcm_s16le --sample-rate 16000` works end-to-end.
 
@@ -85,8 +85,8 @@
 
 ### Implementation for User Story 3
 
-- [ ] T013 [US3] Implement `batch list` and `batch delete` subcommands in `cmd/speechmatics/batch.go` — `batch list --limit --created-before` calls ListJobs() and formats as table (ID, status, data name, created, duration) or JSON, `batch delete --job-id --force` calls DeleteJob() and prints confirmation
-- [ ] T014 [US3] Add batch list/delete tests in `cmd/speechmatics/batch_test.go` — test list with limit and created-before params, list table and JSON output, delete confirmation, force delete, error handling
+- [X] T013 [US3] Implement `batch list` and `batch delete` subcommands in `cmd/speechmatics/batch.go` — `batch list --limit --created-before` calls ListJobs() and formats as table (ID, status, data name, created, duration) or JSON, `batch delete --job-id --force` calls DeleteJob() and prints confirmation
+- [X] T014 [US3] Add batch list/delete tests in `cmd/speechmatics/batch_test.go` — test list with limit and created-before params, list table and JSON output, delete confirmation, force delete, error handling
 
 **Checkpoint**: All batch management commands work. Users can list, inspect, and delete jobs.
 
@@ -100,8 +100,8 @@
 
 ### Implementation for User Story 4
 
-- [ ] T015 [US4] Add `--audio-url` and `--fetch-auth-header` support to `batch submit` in `cmd/speechmatics/batch.go` — when --audio-url is set, populate `FetchData` on BatchJobConfig and call `SubmitJobFromURL()` instead of `SubmitJob()`, validate mutual exclusivity with --audio-file
-- [ ] T016 [US4] Add remote URL submit tests in `cmd/speechmatics/batch_test.go` — test --audio-url sets FetchData, --fetch-auth-header included, mutual exclusion with --audio-file, --wait works with URL submit
+- [X] T015 [US4] Add `--audio-url` and `--fetch-auth-header` support to `batch submit` in `cmd/speechmatics/batch.go` — when --audio-url is set, populate `FetchData` on BatchJobConfig and call `SubmitJobFromURL()` instead of `SubmitJob()`, validate mutual exclusivity with --audio-file
+- [X] T016 [US4] Add remote URL submit tests in `cmd/speechmatics/batch_test.go` — test --audio-url sets FetchData, --fetch-auth-header included, mutual exclusion with --audio-file, --wait works with URL submit
 
 **Checkpoint**: `speechmatics batch submit --audio-url <url> --language en --wait` works.
 
@@ -115,11 +115,11 @@
 
 ### Tests for User Story 5
 
-- [ ] T017 [P] [US5] Write features command tests in `cmd/speechmatics/features_test.go` — test features list output (text table and JSON), --language filter, error handling
+- [X] T017 [P] [US5] Write features command tests in `cmd/speechmatics/features_test.go` — test features list output (text table and JSON), --language filter, error handling
 
 ### Implementation for User Story 5
 
-- [ ] T018 [US5] Implement `features` command in `cmd/speechmatics/features.go` — calls `BatchClient.GetFeatures()`, formats as table (language, diarization modes, features, translation pairs) or JSON, supports --language filter
+- [X] T018 [US5] Implement `features` command in `cmd/speechmatics/features.go` — calls `BatchClient.GetFeatures()`, formats as table (language, diarization modes, features, translation pairs) or JSON, supports --language filter
 
 **Checkpoint**: `speechmatics features` displays available capabilities.
 

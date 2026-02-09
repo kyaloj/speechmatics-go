@@ -69,3 +69,10 @@ WebSocket client using gorilla/websocket. Uses AuthProvider for auth.
 - Audio: Binary WebSocket frames (not JSON-wrapped)
 - Session end: EndOfStream with last_seq_no (not StopRecognition)
 - Feature activation: Empty struct pointers (e.g., &SentimentAnalysisConfig{})
+
+## Active Technologies
+- Go 1.24+ + `github.com/spf13/cobra` (CLI framework), `gopkg.in/yaml.v3` (config parsing), existing `github.com/gorilla/websocket` (003-speechmatics-cli)
+- N/A (CLI tool, no persistence beyond config file) (003-speechmatics-cli)
+
+## Recent Changes
+- 003-speechmatics-cli: Added Go 1.24+ + `github.com/spf13/cobra` (CLI framework), `gopkg.in/yaml.v3` (config parsing), existing `github.com/gorilla/websocket`
