@@ -1,195 +1,275 @@
-// Package models contains data structures for configuring the Speechmatics Go library.
-// These models mirror the Python library's configuration options for consistency.
-//
-// Usage:
-//
-//	import "github.com/yourusername/speechmatics-go/models"
-//
-//	// Create connection settings
-//	conn := models.ConnectionSettings{
-//	    BaseURL: "https://asr.api.speechmatics.com/v2",
-//	    APIKey:  "your-api-key",
-//	}
-//
-//	// Configure batch transcription
-//	config := models.BatchTranscriptionConfig{
-//	    Language:           "en",
-//	    DiarizationEnabled: true,
-//	    AdditionalVocab:    []string{"custom", "words"},
-//	}
 package models
 
-import "time"
-
-// ConnectionSettings holds the connection details for the Speechmatics API.
-// This struct is used to establish authenticated connections to the Speechmatics service.
-//
-// Fields:
-//   - BaseURL: The base URL for the Speechmatics API endpoints
-//   - APIKey: Your Speechmatics API key for authentication
-//   - AuthURL: The URL for authentication endpoint (defaults to BaseURL + "/auth/token" if empty)
-//   - TokenRefreshThreshold: Time before token expiry to attempt refresh (defaults to 5 minutes)
-//
-// Example:
-//
-//	settings := ConnectionSettings{
-//	    BaseURL: "https://asr.api.speechmatics.com/v2",
-//	    APIKey:  "your-api-key-here",
-//	}
-type ConnectionSettings struct {
-	// BaseURL is the base URL for the Speechmatics API (e.g., "https://asr.api.speechmatics.com/v2").
-	BaseURL string
-	// APIKey is the API key for authentication.
-	APIKey string
-	// AuthURL is the authentication endpoint URL (optional, derived from BaseURL if empty).
-	AuthURL string
-	// TokenRefreshThreshold is the duration before token expiry to refresh (defaults to 5 minutes).
-	TokenRefreshThreshold time.Duration
-}
-
-// AuthToken represents an authentication token from the Speechmatics API.
-type AuthToken struct {
-	// Token is the Bearer token string.
-	Token string `json:"token"`
-	// ExpiresAt is the token expiration timestamp.
-	ExpiresAt time.Time `json:"expires_at"`
-	// IsValid indicates if the token is currently valid.
-	IsValid bool `json:"-"`
-}
-
-// IsExpired checks if the token is expired or about to expire within the threshold duration.
-func (t *AuthToken) IsExpired(threshold time.Duration) bool {
-	if t == nil || t.Token == "" || !t.IsValid {
-		return true
-	}
-	return time.Now().Add(threshold).After(t.ExpiresAt)
-}
-
-// TranscriptionConfig holds configuration options for the transcription aspect of a job.
-// This represents the inner transcription_config object in the Speechmatics API.
-//
-// Fields:
-//   - Language: Language code for transcription (e.g., "en", "es", "fr")
-//   - Diarization: Enable speaker diarization to identify different speakers ("speaker" or "")
-//   - AdditionalVocab: List of custom vocabulary objects to improve recognition accuracy
-//   - EnableEntities: Enable named entity recognition in transcription
-//   - OperatingPoint: Accuracy vs speed trade-off ("enhanced", "standard")
-type TranscriptionConfig struct {
-	// Language specifies the language code for transcription (e.g., "en" for English).
-	Language string `json:"language"`
-	// Diarization sets the diarization mode ("speaker" to enable, empty string to disable)
-	Diarization string `json:"diarization,omitempty"`
-	// AdditionalVocab provides custom vocabulary to improve recognition.
-	AdditionalVocab []AdditionalVocabItem `json:"additional_vocab,omitempty"`
-	// EnableEntities enables named entity recognition in transcription output.
-	EnableEntities bool `json:"enable_entities,omitempty"`
-	// OperatingPoint sets the accuracy vs speed trade-off.
-	// Valid values: "enhanced" (higher accuracy), "standard" (balanced).
-	OperatingPoint string `json:"operating_point,omitempty"`
-}
-
-// SentimentAnalysisConfig holds configuration options for sentiment analysis.
-// This is an empty struct as the API only needs its presence to enable sentiment analysis.
-type SentimentAnalysisConfig struct {
-	// Currently, Speechmatics API uses an empty object for sentiment_analysis_config
-}
-
-// AdditionalVocabItem represents a custom vocabulary item with content.
-type AdditionalVocabItem struct {
-	// Content is the actual vocabulary word or phrase
-	Content string `json:"content"`
-}
-
-// BatchTranscriptionConfig holds configuration options for batch transcription jobs.
-// Batch transcription processes pre-recorded audio files and provides detailed results.
-// This struct matches the API's expected format with nested TranscriptionConfig.
-//
-// Fields:
-//   - Type: The type of job ("transcription" is the standard value)
-//   - TranscriptionConfig: Nested configuration for transcription-specific options
-//   - SentimentAnalysisConfig: Enables sentiment analysis (empty struct is sufficient)
-//
-// Example:
-//
-//	config := BatchTranscriptionConfig{
-//	    Type: "transcription",
-//	    TranscriptionConfig: TranscriptionConfig{
-//	        Language:        "en",
-//	        Diarization:     "speaker",
-//	        AdditionalVocab: []AdditionalVocabItem{{Content: "Speechmatics"}, {Content: "transcription"}},
-//	        EnableEntities:  true,
-//	    },
-//	    SentimentAnalysisConfig: SentimentAnalysisConfig{},
-//	}
-type BatchTranscriptionConfig struct {
-	// Type specifies the type of job (typically "transcription")
+// BatchJobConfig represents the top-level configuration for a batch transcription job
+// submitted to the Speechmatics API. It contains the transcription settings along with
+// optional feature configs that are enabled by their presence in the request.
+type BatchJobConfig struct {
+	// Type specifies the type of job, typically "transcription".
 	Type string `json:"type"`
-	// TranscriptionConfig contains the nested transcription configuration options
+
+	// TranscriptionConfig holds the core transcription settings such as language,
+	// operating point, and diarization options.
 	TranscriptionConfig TranscriptionConfig `json:"transcription_config"`
-	// SentimentAnalysisConfig enables sentiment analysis when present
-	// An empty struct is sufficient to enable sentiment analysis
+
+	// SentimentAnalysisConfig enables sentiment analysis when present.
+	// Use a pointer to an empty struct so that omitempty omits it when nil.
 	SentimentAnalysisConfig *SentimentAnalysisConfig `json:"sentiment_analysis_config,omitempty"`
+
+	// SummarizationConfig enables and configures transcript summarization when present.
+	SummarizationConfig *SummarizationConfig `json:"summarization_config,omitempty"`
+
+	// AutoChaptersConfig enables automatic chapter detection when present.
+	AutoChaptersConfig *AutoChaptersConfig `json:"auto_chapters_config,omitempty"`
+
+	// TopicDetectionConfig enables and configures topic detection when present.
+	TopicDetectionConfig *TopicDetectionConfig `json:"topic_detection_config,omitempty"`
+
+	// TranslationConfig enables and configures translation when present.
+	TranslationConfig *TranslationConfig `json:"translation_config,omitempty"`
+
+	// LanguageIdentificationConfig enables and configures automatic language
+	// identification when present.
+	LanguageIdentificationConfig *LanguageIdentificationConfig `json:"language_identification_config,omitempty"`
+
+	// AudioEventsConfig enables and configures audio event detection when present.
+	AudioEventsConfig *AudioEventsConfig `json:"audio_events_config,omitempty"`
+
+	// AudioFilteringConfig enables and configures audio filtering when present.
+	AudioFilteringConfig *AudioFilteringConfig `json:"audio_filtering_config,omitempty"`
+
+	// TranscriptFilteringConfig enables and configures transcript filtering when present.
+	TranscriptFilteringConfig *TranscriptFilteringConfig `json:"transcript_filtering_config,omitempty"`
+
+	// FetchData specifies a remote URL from which to fetch the audio file
+	// instead of uploading it directly.
+	FetchData *FetchData `json:"fetch_data,omitempty"`
+
+	// NotificationConfig specifies one or more webhook endpoints to receive
+	// job completion notifications.
+	NotificationConfig []NotificationEntry `json:"notification_config,omitempty"`
+
+	// Tracking contains user-defined metadata for tracking and identifying jobs.
+	Tracking *Tracking `json:"tracking,omitempty"`
+
+	// SRTOverrides configures formatting overrides for SRT subtitle output.
+	SRTOverrides *SRTOverrides `json:"srt_overrides,omitempty"`
 }
 
-// RealtimeTranscriptionConfig holds configuration options for real-time transcription.
-// Real-time transcription processes audio streams as they arrive, providing immediate results.
-//
-// Fields:
-//   - Language: Language code for transcription
-//   - EnablePartials: Send partial transcription results as audio is being processed
-//   - MaxDelay: Maximum processing delay in seconds for real-time performance
-//   - AdditionalVocab: Custom vocabulary words for better accuracy
-//
-// Example:
-//
-//	config := RealtimeTranscriptionConfig{
-//	    Language:       "en",
-//	    EnablePartials: true,
-//	    MaxDelay:       2.0,
-//	    AdditionalVocab: []string{"real-time", "streaming"},
-//	}
-type RealtimeTranscriptionConfig struct {
-	// Language specifies the language code for transcription (e.g., "en" for English).
-	Language string
-	// EnablePartials indicates whether partial transcription results should be sent.
-	EnablePartials bool
-	// MaxDelay sets the maximum delay in seconds for real-time processing.
-	MaxDelay float64
-	// AdditionalVocab provides a list of custom vocabulary words to improve recognition.
-	AdditionalVocab []string
-}
-
-// RealtimeTranscript represents a real-time transcription result.
-// This contains the transcribed text and metadata about the transcription.
-//
-// Fields:
-//   - Transcript: The actual transcribed text
-//   - Language: The language of the transcription
-//   - Timestamp: When the transcription was generated
-//   - Confidence: How confident the system is in the transcription (0.0 to 1.0)
-type RealtimeTranscript struct {
-	// The transcribed text
-	Transcript string `json:"transcript"`
-	// Language of the transcription
+// TranscriptionConfig holds the core transcription settings for a batch job.
+// Language is the only required field; all others are optional.
+type TranscriptionConfig struct {
+	// Language is the BCP-47 language code for the audio content (e.g. "en", "fr").
+	// This is the only required field.
 	Language string `json:"language"`
-	// Timestamp of the result
-	Timestamp time.Time `json:"timestamp"`
-	// Confidence score (0.0 to 1.0)
-	Confidence float64 `json:"confidence,omitempty"`
+
+	// OperatingPoint selects the transcription accuracy level.
+	// Valid values are "standard" and "enhanced".
+	OperatingPoint string `json:"operating_point,omitempty"`
+
+	// Diarization enables speaker diarization. Set to "speaker" to enable
+	// speaker-attributed transcription.
+	Diarization string `json:"diarization,omitempty"`
+
+	// Domain specifies a specialized language model domain (e.g. "finance").
+	Domain string `json:"domain,omitempty"`
+
+	// OutputLocale specifies the locale for the output transcript formatting.
+	OutputLocale string `json:"output_locale,omitempty"`
+
+	// AdditionalVocab provides a list of custom vocabulary items to improve
+	// recognition of uncommon or domain-specific words.
+	AdditionalVocab []AdditionalVocabItem `json:"additional_vocab,omitempty"`
+
+	// EnableEntities enables entity recognition in the transcript output.
+	EnableEntities bool `json:"enable_entities,omitempty"`
+
+	// PunctuationOverrides configures punctuation sensitivity and permitted marks.
+	PunctuationOverrides *PunctuationOverrides `json:"punctuation_overrides,omitempty"`
+
+	// SpeakerDiarizationConfig provides fine-grained control over speaker
+	// diarization behavior.
+	SpeakerDiarizationConfig *SpeakerDiarizationConfig `json:"speaker_diarization_config,omitempty"`
+
+	// ChannelDiarizationLabels assigns human-readable labels to audio channels
+	// when using channel-based diarization.
+	ChannelDiarizationLabels []ChannelDiarizationLabel `json:"channel_diarization_labels,omitempty"`
 }
 
-// RealtimeError represents an error from the real-time API.
-// This provides detailed information when something goes wrong during real-time processing.
-//
-// Fields:
-//   - Type: The type/category of error
-//   - Message: Human-readable error message
-//   - Code: Specific error code for programmatic handling
-type RealtimeError struct {
-	// Error type
-	Type string `json:"type"`
-	// Error message
-	Message string `json:"message"`
-	// Error code
-	Code string `json:"code,omitempty"`
+// AdditionalVocabItem represents a custom vocabulary entry. Content is the word
+// or phrase to boost recognition for, and SoundsLike provides optional phonetic
+// hints to improve matching.
+type AdditionalVocabItem struct {
+	// Content is the word or phrase to add to the vocabulary.
+	Content string `json:"content"`
+
+	// SoundsLike provides phonetic hints for the vocabulary item.
+	SoundsLike []string `json:"sounds_like,omitempty"`
+}
+
+// SpeakerDiarizationConfig provides fine-grained control over speaker diarization.
+type SpeakerDiarizationConfig struct {
+	// SpeakerSensitivity controls how aggressively the system splits speakers.
+	// Higher values produce more speakers. Range is 0.0 to 1.0.
+	SpeakerSensitivity float64 `json:"speaker_sensitivity,omitempty"`
+
+	// PreferCurrentSpeaker when true, makes the system less likely to switch
+	// speakers for short segments.
+	PreferCurrentSpeaker bool `json:"prefer_current_speaker,omitempty"`
+}
+
+// ChannelDiarizationLabel assigns a human-readable label to an audio channel.
+type ChannelDiarizationLabel struct {
+	// Channel is the zero-based index of the audio channel.
+	Channel int `json:"channel"`
+
+	// Label is the human-readable name for the channel (e.g. "Agent", "Caller").
+	Label string `json:"label"`
+}
+
+// PunctuationOverrides configures punctuation behavior in the transcript.
+type PunctuationOverrides struct {
+	// Sensitivity controls how aggressively punctuation is inserted.
+	// Range is 0.0 to 1.0.
+	Sensitivity float64 `json:"sensitivity,omitempty"`
+
+	// PermittedMarks limits which punctuation characters may appear in output.
+	PermittedMarks []string `json:"permitted_marks,omitempty"`
+}
+
+// SentimentAnalysisConfig enables sentiment analysis on the transcript.
+// It is an empty struct; its presence alone in the request enables the feature.
+type SentimentAnalysisConfig struct{}
+
+// AutoChaptersConfig enables automatic chapter detection on the transcript.
+// It is an empty struct; its presence alone in the request enables the feature.
+type AutoChaptersConfig struct{}
+
+// SummarizationConfig configures transcript summarization.
+type SummarizationConfig struct {
+	// ContentType specifies the type of content being summarized
+	// (e.g. "informative", "conversational").
+	ContentType string `json:"content_type,omitempty"`
+
+	// SummaryLength controls the length of the generated summary
+	// (e.g. "brief", "detailed").
+	SummaryLength string `json:"summary_length,omitempty"`
+
+	// SummaryType specifies the format of the summary
+	// (e.g. "bullets", "paragraphs").
+	SummaryType string `json:"summary_type,omitempty"`
+}
+
+// TopicDetectionConfig enables and configures topic detection.
+type TopicDetectionConfig struct {
+	// Topics is an optional list of expected topics to bias detection toward.
+	Topics []string `json:"topics,omitempty"`
+}
+
+// TranslationConfig enables and configures translation of the transcript.
+type TranslationConfig struct {
+	// TargetLanguages specifies the BCP-47 language codes to translate into.
+	TargetLanguages []string `json:"target_languages,omitempty"`
+
+	// EnablePartials enables partial translation results as they become available.
+	EnablePartials bool `json:"enable_partials,omitempty"`
+}
+
+// LanguageIdentificationConfig configures automatic language identification.
+type LanguageIdentificationConfig struct {
+	// ExpectedLanguages limits the set of languages the system will consider.
+	ExpectedLanguages []string `json:"expected_languages,omitempty"`
+
+	// LowConfidenceAction specifies what to do when language identification
+	// confidence is low (e.g. "allow", "reject").
+	LowConfidenceAction string `json:"low_confidence_action,omitempty"`
+
+	// DefaultLanguage is the BCP-47 code to fall back to when identification
+	// confidence is too low.
+	DefaultLanguage string `json:"default_language,omitempty"`
+}
+
+// AudioEventsConfig enables and configures audio event detection.
+type AudioEventsConfig struct {
+	// Types specifies which audio event types to detect (e.g. "laughter", "applause").
+	Types []string `json:"types,omitempty"`
+}
+
+// AudioFilteringConfig configures audio filtering to skip silent or
+// low-volume segments.
+type AudioFilteringConfig struct {
+	// VolumeThreshold sets the minimum volume level below which audio segments
+	// are filtered out.
+	VolumeThreshold int `json:"volume_threshold,omitempty"`
+}
+
+// TranscriptFilteringConfig configures post-processing filters applied to the
+// transcript output.
+type TranscriptFilteringConfig struct {
+	// RemoveDisfluencies when true, removes filler words like "um" and "uh"
+	// from the transcript.
+	RemoveDisfluencies bool `json:"remove_disfluencies,omitempty"`
+
+	// Replacements specifies pattern-based text replacements to apply to
+	// the transcript.
+	Replacements []Replacement `json:"replacements,omitempty"`
+}
+
+// Replacement defines a text substitution rule for transcript filtering.
+type Replacement struct {
+	// Pattern is the regular expression or string pattern to match.
+	Pattern string `json:"pattern"`
+
+	// Replacement is the text to substitute in place of matched content.
+	Replacement string `json:"replacement"`
+}
+
+// FetchData specifies a remote URL from which the Speechmatics API should
+// fetch the audio file for processing.
+type FetchData struct {
+	// URL is the remote location of the audio file.
+	URL string `json:"url"`
+
+	// AuthHeaders provides authentication headers required to access the URL.
+	AuthHeaders []string `json:"auth_headers,omitempty"`
+}
+
+// NotificationEntry configures a webhook endpoint to receive job completion
+// notifications from the Speechmatics API.
+type NotificationEntry struct {
+	// URL is the webhook endpoint to notify.
+	URL string `json:"url"`
+
+	// Contents specifies which result types to include in the notification payload.
+	Contents []string `json:"contents,omitempty"`
+
+	// Method is the HTTP method to use for the notification (e.g. "post").
+	Method string `json:"method,omitempty"`
+
+	// AuthHeaders provides authentication headers to include in the notification request.
+	AuthHeaders []string `json:"auth_headers,omitempty"`
+}
+
+// Tracking contains user-defined metadata for identifying and organizing
+// batch transcription jobs.
+type Tracking struct {
+	// Title is a human-readable name for the job.
+	Title string `json:"title,omitempty"`
+
+	// Reference is a user-defined reference identifier for the job.
+	Reference string `json:"reference,omitempty"`
+
+	// Tags is a list of user-defined tags for categorizing the job.
+	Tags []string `json:"tags,omitempty"`
+
+	// Details holds arbitrary key-value metadata associated with the job.
+	Details map[string]interface{} `json:"details,omitempty"`
+}
+
+// SRTOverrides configures formatting for SRT subtitle output.
+type SRTOverrides struct {
+	// MaxLineLength sets the maximum number of characters per subtitle line.
+	MaxLineLength int `json:"max_line_length,omitempty"`
+
+	// MaxLines sets the maximum number of lines per subtitle entry.
+	MaxLines int `json:"max_lines,omitempty"`
 }

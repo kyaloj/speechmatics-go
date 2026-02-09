@@ -1,193 +1,689 @@
 package client
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"strings"
 	"testing"
 
 	"github.com/jsgoecke/speechmatics-go/models"
 )
 
-func TestNewBatchClient(t *testing.T) {
-	connection := models.ConnectionSettings{
-		BaseURL: "https://test.api.com",
-		APIKey:  "test-key",
-	}
-
-	client := NewBatchClient(connection)
-
-	if client == nil {
-		t.Fatal("NewBatchClient should not return nil")
-	}
-
-	if client.settings.BaseURL != connection.BaseURL {
-		t.Errorf("Expected BaseURL %s, got %s", connection.BaseURL, client.settings.BaseURL)
-	}
-
-	if client.settings.APIKey != connection.APIKey {
-		t.Errorf("Expected APIKey %s, got %s", connection.APIKey, client.settings.APIKey)
-	}
+// mockAuth implements the AuthProvider interface for testing.
+type mockAuth struct {
+	token string
+	err   error
 }
 
-func TestBatchClientSubmitJob(t *testing.T) {
-	// Create a test server
+func (m *mockAuth) GetToken(ctx context.Context) (string, error) {
+	return m.token, m.err
+}
+
+func TestBatchClient_SubmitJob(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Check method
-		if r.Method != "POST" {
-			t.Errorf("Expected POST method, got %s", r.Method)
+		// Verify method and path.
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs" {
+			t.Errorf("expected /jobs, got %s", r.URL.Path)
 		}
 
-		// Check URL path
-		expectedPath := "/jobs"
-		if r.URL.Path != expectedPath {
-			t.Errorf("Expected path %s, got %s", expectedPath, r.URL.Path)
+		// Verify authorization header.
+		auth := r.Header.Get("Authorization")
+		if auth != "Bearer test-token" {
+			t.Errorf("expected 'Bearer test-token', got '%s'", auth)
 		}
 
-		// Check authorization header
-		authHeader := r.Header.Get("Authorization")
-		expectedAuth := "Bearer test-key"
-		if authHeader != expectedAuth {
-			t.Errorf("Expected Authorization header %s, got %s", expectedAuth, authHeader)
-		}
-
-		// Check content type
+		// Verify content type is multipart.
 		contentType := r.Header.Get("Content-Type")
-		if !contains(contentType, "multipart/form-data") {
-			t.Errorf("Expected multipart/form-data content type, got %s", contentType)
+		mediaType, params, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			t.Fatalf("failed to parse content type: %v", err)
+		}
+		if mediaType != "multipart/form-data" {
+			t.Errorf("expected multipart/form-data, got %s", mediaType)
 		}
 
-		// Return mock response
-		w.Header().Set("Content-Type", "application/json")
+		// Parse multipart form to verify parts.
+		reader := multipart.NewReader(r.Body, params["boundary"])
+
+		// First part should be config.
+		configPart, err := reader.NextPart()
+		if err != nil {
+			t.Fatalf("failed to read config part: %v", err)
+		}
+		if configPart.FormName() != "config" {
+			t.Errorf("expected form name 'config', got '%s'", configPart.FormName())
+		}
+		configData, _ := io.ReadAll(configPart)
+		if len(configData) == 0 {
+			t.Error("config part is empty")
+		}
+
+		// Second part should be data_file.
+		dataPart, err := reader.NextPart()
+		if err != nil {
+			t.Fatalf("failed to read data_file part: %v", err)
+		}
+		if dataPart.FormName() != "data_file" {
+			t.Errorf("expected form name 'data_file', got '%s'", dataPart.FormName())
+		}
+		if dataPart.FileName() != "test.wav" {
+			t.Errorf("expected filename 'test.wav', got '%s'", dataPart.FileName())
+		}
+		audioData, _ := io.ReadAll(dataPart)
+		if string(audioData) != "fake-audio-data" {
+			t.Errorf("expected 'fake-audio-data', got '%s'", string(audioData))
+		}
+
 		w.WriteHeader(http.StatusCreated)
-		w.Write([]byte(`{"id": "test-job-123"}`))
+		json.NewEncoder(w).Encode(map[string]string{"id": "job-123"})
 	}))
 	defer server.Close()
 
-	// Create temporary audio file
-	tmpFile, err := os.CreateTemp("", "test_audio_*.wav")
-	if err != nil {
-		t.Fatalf("Failed to create temp file: %v", err)
-	}
-	defer os.Remove(tmpFile.Name())
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
 
-	// Write some dummy audio data
-	dummyAudio := []byte("RIFF\x24\x08\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80>\x00\x00\x00}\x00\x00\x02\x00\x10\x00data\x00\x08\x00\x00")
-	if _, err := tmpFile.Write(dummyAudio); err != nil {
-		t.Fatalf("Failed to write to temp file: %v", err)
-	}
-	tmpFile.Close()
-
-	// Create client with test server URL
-	connection := models.ConnectionSettings{
-		BaseURL: server.URL,
-		APIKey:  "test-key",
-	}
-	client := NewBatchClient(connection)
-
-	config := models.BatchTranscriptionConfig{
+	config := models.BatchJobConfig{
 		Type: "transcription",
 		TranscriptionConfig: models.TranscriptionConfig{
 			Language: "en",
 		},
 	}
 
-	// Test successful submission
-	jobID, err := client.SubmitJob(tmpFile.Name(), config)
+	jobID, err := client.SubmitJob(context.Background(), config, strings.NewReader("fake-audio-data"), "test.wav")
 	if err != nil {
-		t.Fatalf("SubmitJob failed: %v", err)
+		t.Fatalf("unexpected error: %v", err)
 	}
-
-	expectedJobID := "test-job-123"
-	if jobID != expectedJobID {
-		t.Errorf("Expected job ID %s, got %s", expectedJobID, jobID)
+	if jobID != "job-123" {
+		t.Errorf("expected job ID 'job-123', got '%s'", jobID)
 	}
 }
 
-func TestBatchClientGetJobStatus(t *testing.T) {
-	tests := []struct {
-		name           string
-		jobID          string
-		serverResponse string
-		statusCode     int
-		expectError    bool
-		expectedStatus string
-	}{
-		{
-			name:           "successful status retrieval",
-			jobID:          "test-job-123",
-			serverResponse: `{"id": "test-job-123", "status": "running", "progress": 50}`,
-			statusCode:     http.StatusOK,
-			expectError:    false,
-			expectedStatus: "running",
+func TestBatchClient_SubmitJobFromURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs" {
+			t.Errorf("expected /jobs, got %s", r.URL.Path)
+		}
+
+		// Parse multipart to verify only config part exists (no data_file).
+		contentType := r.Header.Get("Content-Type")
+		_, params, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			t.Fatalf("failed to parse content type: %v", err)
+		}
+
+		reader := multipart.NewReader(r.Body, params["boundary"])
+
+		// First part should be config.
+		configPart, err := reader.NextPart()
+		if err != nil {
+			t.Fatalf("failed to read config part: %v", err)
+		}
+		if configPart.FormName() != "config" {
+			t.Errorf("expected form name 'config', got '%s'", configPart.FormName())
+		}
+
+		// There should be no second part.
+		_, err = reader.NextPart()
+		if err != io.EOF {
+			t.Error("expected no data_file part, but found additional part")
+		}
+
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]string{"id": "job-456"})
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	config := models.BatchJobConfig{
+		Type: "transcription",
+		TranscriptionConfig: models.TranscriptionConfig{
+			Language: "en",
 		},
-		{
-			name:           "job not found",
-			jobID:          "nonexistent-job",
-			serverResponse: `{"error": "Job not found"}`,
-			statusCode:     http.StatusNotFound,
-			expectError:    true,
-			expectedStatus: "",
+		FetchData: &models.FetchData{
+			URL: "https://example.com/audio.wav",
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// Check method
-				if r.Method != "GET" {
-					t.Errorf("Expected GET method, got %s", r.Method)
-				}
-
-				// Check URL path
-				expectedPath := "/jobs/" + tt.jobID
-				if r.URL.Path != expectedPath {
-					t.Errorf("Expected path %s, got %s", expectedPath, r.URL.Path)
-				}
-
-				// Check authorization header
-				authHeader := r.Header.Get("Authorization")
-				expectedAuth := "Bearer test-key"
-				if authHeader != expectedAuth {
-					t.Errorf("Expected Authorization header %s, got %s", expectedAuth, authHeader)
-				}
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.statusCode)
-				w.Write([]byte(tt.serverResponse))
-			}))
-			defer server.Close()
-
-			// Create client with test server URL
-			connection := models.ConnectionSettings{
-				BaseURL: server.URL,
-				APIKey:  "test-key",
-			}
-			client := NewBatchClient(connection)
-
-			// Test status retrieval
-			status, err := client.GetJobStatus(tt.jobID)
-
-			if tt.expectError {
-				if err == nil {
-					t.Error("Expected error, but got none")
-				}
-				return
-			}
-
-			if err != nil {
-				t.Fatalf("GetJobStatus failed: %v", err)
-			}
-
-			// Status is now returned directly as a string
-			if status != tt.expectedStatus {
-				t.Errorf("Expected status %s, got %s", tt.expectedStatus, status)
-			}
-		})
+	jobID, err := client.SubmitJobFromURL(context.Background(), config)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if jobID != "job-456" {
+		t.Errorf("expected job ID 'job-456', got '%s'", jobID)
 	}
 }
 
-// Helper function to check if string contains substring
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && s[:len(substr)] == substr
+func TestBatchClient_SubmitJob_ConfigJSON(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contentType := r.Header.Get("Content-Type")
+		_, params, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			t.Fatalf("failed to parse content type: %v", err)
+		}
+
+		reader := multipart.NewReader(r.Body, params["boundary"])
+
+		// Read config part.
+		configPart, err := reader.NextPart()
+		if err != nil {
+			t.Fatalf("failed to read config part: %v", err)
+		}
+
+		configData, _ := io.ReadAll(configPart)
+
+		// Verify the JSON has correct nesting with transcription_config.
+		var parsed map[string]interface{}
+		if err := json.Unmarshal(configData, &parsed); err != nil {
+			t.Fatalf("failed to parse config JSON: %v", err)
+		}
+
+		// Check top-level type field.
+		if parsed["type"] != "transcription" {
+			t.Errorf("expected type 'transcription', got '%v'", parsed["type"])
+		}
+
+		// Check nested transcription_config.
+		tc, ok := parsed["transcription_config"].(map[string]interface{})
+		if !ok {
+			t.Fatalf("transcription_config is not an object: %v", parsed["transcription_config"])
+		}
+		if tc["language"] != "en" {
+			t.Errorf("expected language 'en', got '%v'", tc["language"])
+		}
+		if tc["operating_point"] != "enhanced" {
+			t.Errorf("expected operating_point 'enhanced', got '%v'", tc["operating_point"])
+		}
+		if tc["diarization"] != "speaker" {
+			t.Errorf("expected diarization 'speaker', got '%v'", tc["diarization"])
+		}
+
+		// Check that sentiment_analysis_config is present (as empty object).
+		if _, ok := parsed["sentiment_analysis_config"]; !ok {
+			t.Error("expected sentiment_analysis_config to be present")
+		}
+
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]string{"id": "job-789"})
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	config := models.BatchJobConfig{
+		Type: "transcription",
+		TranscriptionConfig: models.TranscriptionConfig{
+			Language:       "en",
+			OperatingPoint: "enhanced",
+			Diarization:    "speaker",
+		},
+		SentimentAnalysisConfig: &models.SentimentAnalysisConfig{},
+	}
+
+	_, err := client.SubmitJob(context.Background(), config, strings.NewReader("audio"), "test.wav")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestBatchClient_GetJobStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("expected GET, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs/job-123" {
+			t.Errorf("expected /jobs/job-123, got %s", r.URL.Path)
+		}
+
+		auth := r.Header.Get("Authorization")
+		if auth != "Bearer test-token" {
+			t.Errorf("expected 'Bearer test-token', got '%s'", auth)
+		}
+
+		// Return a nested job response.
+		resp := map[string]interface{}{
+			"job": map[string]interface{}{
+				"id":         "job-123",
+				"created_at": "2024-01-15T10:30:00Z",
+				"data_name":  "recording.wav",
+				"duration":   120.5,
+				"status":     "done",
+			},
+		}
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	job, err := client.GetJobStatus(context.Background(), "job-123")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if job.ID != "job-123" {
+		t.Errorf("expected ID 'job-123', got '%s'", job.ID)
+	}
+	if job.Status != "done" {
+		t.Errorf("expected status 'done', got '%s'", job.Status)
+	}
+	if job.Duration != 120.5 {
+		t.Errorf("expected duration 120.5, got %f", job.Duration)
+	}
+	if job.DataName != "recording.wav" {
+		t.Errorf("expected data_name 'recording.wav', got '%s'", job.DataName)
+	}
+	if job.CreatedAt != "2024-01-15T10:30:00Z" {
+		t.Errorf("expected created_at '2024-01-15T10:30:00Z', got '%s'", job.CreatedAt)
+	}
+}
+
+func TestBatchClient_GetTranscriptionResult(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("expected GET, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs/job-123/transcript" {
+			t.Errorf("expected /jobs/job-123/transcript, got %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("format") != "json-v2" {
+			t.Errorf("expected format=json-v2, got %s", r.URL.Query().Get("format"))
+		}
+
+		resp := models.TranscriptResult{
+			Format: "2.9",
+			Job: models.JobInfo{
+				ID:     "job-123",
+				Status: "done",
+			},
+			Results: []models.ResultItem{
+				{
+					Type:      "word",
+					StartTime: 0.5,
+					EndTime:   1.0,
+					Alternatives: []models.Alternative{
+						{
+							Confidence: 0.99,
+							Content:    "hello",
+							Speaker:    "S1",
+						},
+					},
+				},
+			},
+		}
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	result, err := client.GetTranscriptionResult(context.Background(), "job-123")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Format != "2.9" {
+		t.Errorf("expected format '2.9', got '%s'", result.Format)
+	}
+	if result.Job.ID != "job-123" {
+		t.Errorf("expected job ID 'job-123', got '%s'", result.Job.ID)
+	}
+	if len(result.Results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(result.Results))
+	}
+	if result.Results[0].Type != "word" {
+		t.Errorf("expected result type 'word', got '%s'", result.Results[0].Type)
+	}
+	if result.Results[0].Alternatives[0].Content != "hello" {
+		t.Errorf("expected content 'hello', got '%s'", result.Results[0].Alternatives[0].Content)
+	}
+	if result.Results[0].Alternatives[0].Speaker != "S1" {
+		t.Errorf("expected speaker 'S1', got '%s'", result.Results[0].Alternatives[0].Speaker)
+	}
+}
+
+func TestBatchClient_ListJobs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("expected GET, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs" {
+			t.Errorf("expected /jobs, got %s", r.URL.Path)
+		}
+
+		// Verify query params are present.
+		if r.URL.Query().Get("limit") != "10" {
+			t.Errorf("expected limit=10, got '%s'", r.URL.Query().Get("limit"))
+		}
+		if r.URL.Query().Get("created_before") != "2024-01-15T00:00:00Z" {
+			t.Errorf("expected created_before=2024-01-15T00:00:00Z, got '%s'", r.URL.Query().Get("created_before"))
+		}
+
+		resp := map[string]interface{}{
+			"jobs": []map[string]interface{}{
+				{"id": "job-1", "status": "done"},
+				{"id": "job-2", "status": "running"},
+			},
+		}
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	jobs, err := client.ListJobs(context.Background(), 10, "2024-01-15T00:00:00Z")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("expected 2 jobs, got %d", len(jobs))
+	}
+	if jobs[0].ID != "job-1" {
+		t.Errorf("expected first job ID 'job-1', got '%s'", jobs[0].ID)
+	}
+	if jobs[1].ID != "job-2" {
+		t.Errorf("expected second job ID 'job-2', got '%s'", jobs[1].ID)
+	}
+}
+
+func TestBatchClient_ListJobs_NoParams(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/jobs" {
+			t.Errorf("expected /jobs, got %s", r.URL.Path)
+		}
+
+		// Verify no query params are present.
+		if r.URL.RawQuery != "" {
+			t.Errorf("expected no query params, got '%s'", r.URL.RawQuery)
+		}
+
+		resp := map[string]interface{}{
+			"jobs": []map[string]interface{}{},
+		}
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	jobs, err := client.ListJobs(context.Background(), 0, "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(jobs) != 0 {
+		t.Errorf("expected 0 jobs, got %d", len(jobs))
+	}
+}
+
+func TestBatchClient_DeleteJob(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			t.Errorf("expected DELETE, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs/job-123" {
+			t.Errorf("expected /jobs/job-123, got %s", r.URL.Path)
+		}
+
+		// Verify no force param.
+		if r.URL.Query().Get("force") != "" {
+			t.Errorf("expected no force param, got '%s'", r.URL.Query().Get("force"))
+		}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	err := client.DeleteJob(context.Background(), "job-123", false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestBatchClient_DeleteJob_Force(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			t.Errorf("expected DELETE, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs/job-123" {
+			t.Errorf("expected /jobs/job-123, got %s", r.URL.Path)
+		}
+
+		// Verify force=true param.
+		if r.URL.Query().Get("force") != "true" {
+			t.Errorf("expected force=true, got '%s'", r.URL.Query().Get("force"))
+		}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	err := client.DeleteJob(context.Background(), "job-123", true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestBatchClient_GetTranscriptionText(t *testing.T) {
+	expectedText := "Hello world. This is a test transcription."
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("expected GET, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs/job-123/transcript" {
+			t.Errorf("expected /jobs/job-123/transcript, got %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("format") != "txt" {
+			t.Errorf("expected format=txt, got '%s'", r.URL.Query().Get("format"))
+		}
+
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write([]byte(expectedText))
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	text, err := client.GetTranscriptionText(context.Background(), "job-123")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if text != expectedText {
+		t.Errorf("expected '%s', got '%s'", expectedText, text)
+	}
+}
+
+func TestBatchClient_GetTranscriptionSRT(t *testing.T) {
+	expectedSRT := "1\n00:00:00,500 --> 00:00:01,000\nHello world.\n\n2\n00:00:01,200 --> 00:00:02,500\nThis is a test.\n"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("expected GET, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs/job-123/transcript" {
+			t.Errorf("expected /jobs/job-123/transcript, got %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("format") != "srt" {
+			t.Errorf("expected format=srt, got '%s'", r.URL.Query().Get("format"))
+		}
+
+		w.Header().Set("Content-Type", "text/plain")
+		w.Write([]byte(expectedSRT))
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	srt, err := client.GetTranscriptionSRT(context.Background(), "job-123")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if srt != expectedSRT {
+		t.Errorf("expected SRT content, got '%s'", srt)
+	}
+}
+
+func TestBatchClient_APIError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":"not authorized","detail":"Invalid API key"}`))
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "bad-token"},
+	)
+
+	_, err := client.GetJobStatus(context.Background(), "job-123")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected *APIError, got %T: %v", err, err)
+	}
+	if apiErr.StatusCode != http.StatusUnauthorized {
+		t.Errorf("expected status 401, got %d", apiErr.StatusCode)
+	}
+	if apiErr.Message == "" {
+		t.Error("expected non-empty error message")
+	}
+}
+
+func TestBatchClient_APIError429(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.Write([]byte(`{"error":"rate limit exceeded","detail":"Too many requests"}`))
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&mockAuth{token: "test-token"},
+	)
+
+	_, err := client.ListJobs(context.Background(), 0, "")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected *APIError, got %T: %v", err, err)
+	}
+	if apiErr.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("expected status 429, got %d", apiErr.StatusCode)
+	}
+}
+
+func TestBatchClient_GetFeatures(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Errorf("expected GET, got %s", r.Method)
+		}
+		if r.URL.Path != "/v1/discovery/features" {
+			t.Errorf("expected /v1/discovery/features, got %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("expected Bearer test-token auth header")
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{
+			"batch": {
+				"en": {
+					"diarization": ["speaker", "channel"],
+					"features": ["sentiment_analysis", "summarization", "auto_chapters", "topic_detection"],
+					"translation_pairs": ["es", "fr", "de"]
+				}
+			},
+			"realtime": {
+				"en": {
+					"diarization": ["speaker"],
+					"features": ["translation"],
+					"translation_pairs": ["es"]
+				}
+			}
+		}`))
+	}))
+	defer server.Close()
+
+	// Use server.URL + "/v2" as base to test the /v2 stripping logic
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL + "/v2"},
+		&mockAuth{token: "test-token"},
+	)
+
+	features, err := client.GetFeatures(context.Background())
+	if err != nil {
+		t.Fatalf("GetFeatures failed: %v", err)
+	}
+
+	if len(features.Batch) != 1 {
+		t.Fatalf("expected 1 batch language, got %d", len(features.Batch))
+	}
+
+	en := features.Batch["en"]
+	if len(en.Diarization) != 2 {
+		t.Errorf("expected 2 diarization modes, got %d", len(en.Diarization))
+	}
+	if len(en.Features) != 4 {
+		t.Errorf("expected 4 features, got %d", len(en.Features))
+	}
+	if len(en.TranslationPairs) != 3 {
+		t.Errorf("expected 3 translation pairs, got %d", len(en.TranslationPairs))
+	}
+
+	if len(features.Realtime) != 1 {
+		t.Fatalf("expected 1 realtime language, got %d", len(features.Realtime))
+	}
 }

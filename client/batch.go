@@ -1,304 +1,325 @@
-// Package client provides HTTP clients for interacting with the Speechmatics API.
-// It includes implementations for batch and real-time transcription services.
-//
-// The package contains two main client types:
-//   - BatchClient: For processing pre-recorded audio files
-//   - RealtimeClient: For processing audio streams in real-time
-//
-// Usage:
-//
-//	import (
-//	    "speechmatics-go/client"
-//	    "github.com/jsgoecke/speechmatics-go/models"
-//	)
-//
-//	// Create a batch client
-//	settings := models.ConnectionSettings{
-//	    BaseURL: "https://asr.api.speechmatics.com/v2",
-//	    APIKey:  "your-api-key",
-//	}
-//	batchClient := client.NewBatchClient(settings)
-//
-//	// Submit a transcription job
-//	config := models.BatchTranscriptionConfig{
-//	    Language: "en",
-//	}
-//	jobID, err := batchClient.SubmitJob("path/to/audio.mp3", config)
 package client
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
-	"path/filepath"
+	"strings"
 
 	"github.com/jsgoecke/speechmatics-go/models"
 )
 
-// BatchClient handles batch transcription requests to the Speechmatics API.
-// Batch transcription processes pre-recorded audio files and provides detailed results.
-//
-// Features:
-//   - Submit audio files for asynchronous transcription
-//   - Retrieve transcription results and job status
-//   - Support for various audio formats (MP3, WAV, FLAC, etc.)
-//   - Configurable transcription parameters
-//
-// Example usage:
-//
-//	settings := models.ConnectionSettings{
-//	    BaseURL: "https://asr.api.speechmatics.com/v2",
-//	    APIKey:  "your-api-key",
-//	}
-//	client := NewBatchClient(settings)
-//
-//	config := models.BatchTranscriptionConfig{
-//	    Language: "en",
-//	}
-//	jobID, err := client.SubmitJob("audio.mp3", config)
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//
-//	// Poll for results
-//	for {
-//	    status, err := client.GetJobStatus(jobID)
-//	    if err != nil {
-//	        log.Fatal(err)
-//	    }
-//	    if status["status"] == "completed" {
-//	        break
-//	    }
-//	    time.Sleep(5 * time.Second)
-//	}
+const defaultBatchURL = "https://asr.api.speechmatics.com/v2"
+
+// BatchClient handles batch transcription requests to the Speechmatics HTTP API.
+// It submits audio files for asynchronous transcription and provides methods to
+// manage and retrieve job results.
 type BatchClient struct {
-	settings models.ConnectionSettings
-	client   *http.Client
+	baseURL    string
+	auth       AuthProvider
+	httpClient *http.Client
 }
 
-// NewBatchClient creates a new BatchClient with the provided connection settings.
-func NewBatchClient(settings models.ConnectionSettings) *BatchClient {
+// NewBatchClient creates a new BatchClient for submitting and managing batch
+// transcription jobs. The settings.BatchURL is used as the base URL. If empty,
+// it falls back to the SPEECHMATICS_BATCH_URL environment variable, then to the
+// default "https://asr.api.speechmatics.com/v2".
+func NewBatchClient(settings ConnectionSettings, auth AuthProvider) *BatchClient {
+	baseURL := settings.BatchURL
+	if baseURL == "" {
+		baseURL = os.Getenv("SPEECHMATICS_BATCH_URL")
+	}
+	if baseURL == "" {
+		baseURL = defaultBatchURL
+	}
+
 	return &BatchClient{
-		settings: settings,
-		client:   &http.Client{},
+		baseURL:    baseURL,
+		auth:       auth,
+		httpClient: &http.Client{},
 	}
 }
 
-// SubmitJob submits an audio file for batch transcription and returns the job ID.
-//
-// This method uploads an audio file and initiates asynchronous transcription processing
-// on the Speechmatics API. The transcription job runs in the background, and the returned
-// job ID can be used to poll for completion status and retrieve results.
-//
-// Parameters:
-//   - audioPath: Path to the audio file to transcribe (supports MP3, WAV, FLAC, etc.)
-//   - config: BatchTranscriptionConfig containing transcription parameters (language, etc.)
-//
-// Returns:
-//   - string: The unique job ID for tracking the transcription job
-//   - error: An error if the submission fails, including network issues or API errors
-//
-// Example:
-//
-//	jobID, err := client.SubmitJob("audio.mp3", models.BatchTranscriptionConfig{
-//	    Language: "en",
-//	})
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//
-// Notes:
-//   - The audio file is uploaded as multipart form data
-//   - Configuration is sent as JSON in the "config" field
-//   - HTTP 201 (Created) response indicates successful submission
-//   - The job ID is extracted from the response JSON
-func (bc *BatchClient) SubmitJob(audioPath string, config models.BatchTranscriptionConfig) (string, error) {
-	// Prepare the multipart form data
-	var buf bytes.Buffer
-	writer := multipart.NewWriter(&buf)
-
-	// Add configuration as JSON
-	configData, err := json.Marshal(config)
+// doRequest is a helper that creates an authenticated HTTP request, executes it,
+// and returns the response. It obtains a token from the AuthProvider and sets the
+// Authorization header. On non-2xx responses, it reads the body and returns an
+// *APIError. The caller is responsible for closing the response body on success.
+func (c *BatchClient) doRequest(ctx context.Context, method, url string, body io.Reader, contentType string) (*http.Response, error) {
+	token, err := c.auth.GetToken(ctx)
 	if err != nil {
-		return "", fmt.Errorf("failed to marshal config: %w", err)
+		return nil, fmt.Errorf("failed to get auth token: %w", err)
 	}
 
-	if err := writer.WriteField("config", string(configData)); err != nil {
-		return "", fmt.Errorf("failed to write config field: %w", err)
-	}
-
-	// Add audio file
-	file, err := writer.CreateFormFile("data_file", filepath.Base(audioPath))
-	if err != nil {
-		return "", fmt.Errorf("failed to create form file: %w", err)
-	}
-
-	audioData, err := os.ReadFile(audioPath)
-	if err != nil {
-		return "", fmt.Errorf("failed to read audio file: %w", err)
-	}
-
-	if _, err := file.Write(audioData); err != nil {
-		return "", fmt.Errorf("failed to write audio data: %w", err)
-	}
-
-	if err := writer.Close(); err != nil {
-		return "", fmt.Errorf("failed to close writer: %w", err)
-	}
-
-	// Create the HTTP request
-	url := bc.settings.BaseURL + "/jobs"
-	req, err := http.NewRequest("POST", url, &buf)
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Authorization", "Bearer "+bc.settings.APIKey)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-
-	// Execute the request
-	resp, err := bc.client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("API request failed with status %d: %s", resp.StatusCode, string(body))
-	}
-
-	// Parse response to get job ID
-	var response struct {
-		ID string `json:"id"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return "", fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return response.ID, nil
-}
-
-// GetJobStatus retrieves the status of a batch transcription job.
-//
-// This method polls the Speechmatics API to check the current status of a transcription job
-// that was previously submitted using SubmitJob. It extracts just the status string (e.g., "running", "done")
-// from the job info to make it easier to check for completion.
-//
-// Parameters:
-//   - jobID: The unique job identifier returned by SubmitJob
-//
-// Returns:
-//   - string: The job status (e.g., "running", "done", "failed")
-//   - error: An error if the request fails or the job ID is invalid
-//
-// Example:
-//
-//	status, err := client.GetJobStatus(jobID)
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//	if status == "done" {
-//	    // Get the transcription results
-//	    results, err := client.GetTranscriptionResults(jobID)
-//	}
-//
-// Notes:
-//   - This method should be called periodically to poll for job completion
-//   - The polling interval should be reasonable (e.g., 5-10 seconds) to avoid rate limiting
-//   - Common status values: "running", "done", "failed"
-func (bc *BatchClient) GetJobStatus(jobID string) (string, error) {
-	url := fmt.Sprintf("%s/jobs/%s", bc.settings.BaseURL, jobID)
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Authorization", "Bearer "+bc.settings.APIKey)
-
-	resp, err := bc.client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("API request failed with status %d: %s", resp.StatusCode, string(body))
-	}
-
-	// Parse the response which has a nested structure
-	var response struct {
-		Job struct {
-			Status string `json:"status"`
-		} `json:"job"`
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return "", fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return response.Job.Status, nil
-}
-
-// GetTranscriptionResults retrieves the transcription results for a completed job.
-//
-// This method fetches the full transcription results for a job that has been completed.
-// It should be called after confirming the job status is "done" using GetJobStatus.
-//
-// Parameters:
-//   - jobID: The unique job identifier returned by SubmitJob
-//
-// Returns:
-//   - *models.TranscriptResult: A struct containing the full transcription results
-//   - error: An error if the request fails or the job ID is invalid
-//
-// Example:
-//
-//	status, err := client.GetJobStatus(jobID)
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//	if status["job"].(map[string]interface{})["status"] == "done" {
-//	    results, err := client.GetTranscriptionResults(jobID)
-//	    if err != nil {
-//	        log.Fatal(err)
-//	    }
-//	    fmt.Printf("Transcription completed with %d results\n", len(results.Results))
-//	}
-//
-// Notes:
-//   - This method should only be called after the job status is "done"
-//   - The returned results include detailed information such as start/end times,
-//     confidence scores, and any additional metadata requested in the job configuration
-func (bc *BatchClient) GetTranscriptionResults(jobID string) (*models.TranscriptResult, error) {
-	url := fmt.Sprintf("%s/jobs/%s/transcript", bc.settings.BaseURL, jobID)
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	req.Header.Set("Authorization", "Bearer "+bc.settings.APIKey)
+	req.Header.Set("Authorization", "Bearer "+token)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 
-	resp, err := bc.client.Do(req)
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to execute request: %w", err)
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		respBody, _ := io.ReadAll(resp.Body)
+		return nil, &APIError{
+			StatusCode: resp.StatusCode,
+			Message:    string(respBody),
+		}
+	}
+
+	return resp, nil
+}
+
+// SubmitJob submits a batch transcription job with an audio file. It creates a
+// multipart form request containing the job configuration as JSON and the audio
+// data as a binary file part. Returns the job ID on success.
+func (c *BatchClient) SubmitJob(ctx context.Context, config models.BatchJobConfig, audioReader io.Reader, filename string) (string, error) {
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+
+	// Write the config part as JSON.
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal config: %w", err)
+	}
+
+	configPart, err := writer.CreateFormField("config")
+	if err != nil {
+		return "", fmt.Errorf("failed to create config form field: %w", err)
+	}
+	if _, err := configPart.Write(configJSON); err != nil {
+		return "", fmt.Errorf("failed to write config: %w", err)
+	}
+
+	// Write the audio data part.
+	dataPart, err := writer.CreateFormFile("data_file", filename)
+	if err != nil {
+		return "", fmt.Errorf("failed to create data_file form field: %w", err)
+	}
+	if _, err := io.Copy(dataPart, audioReader); err != nil {
+		return "", fmt.Errorf("failed to write audio data: %w", err)
+	}
+
+	if err := writer.Close(); err != nil {
+		return "", fmt.Errorf("failed to close multipart writer: %w", err)
+	}
+
+	resp, err := c.doRequest(ctx, http.MethodPost, c.baseURL+"/jobs", &buf, writer.FormDataContentType())
+	if err != nil {
+		return "", err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API request failed with status %d: %s", resp.StatusCode, string(body))
+	var result struct {
+		ID string `json:"id"`
 	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	return result.ID, nil
+}
+
+// SubmitJobFromURL submits a batch transcription job where the audio is fetched
+// from a remote URL specified in the config's FetchData field. Unlike SubmitJob,
+// no audio file is uploaded directly. Returns the job ID on success.
+func (c *BatchClient) SubmitJobFromURL(ctx context.Context, config models.BatchJobConfig) (string, error) {
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+
+	// Write the config part as JSON.
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal config: %w", err)
+	}
+
+	configPart, err := writer.CreateFormField("config")
+	if err != nil {
+		return "", fmt.Errorf("failed to create config form field: %w", err)
+	}
+	if _, err := configPart.Write(configJSON); err != nil {
+		return "", fmt.Errorf("failed to write config: %w", err)
+	}
+
+	if err := writer.Close(); err != nil {
+		return "", fmt.Errorf("failed to close multipart writer: %w", err)
+	}
+
+	resp, err := c.doRequest(ctx, http.MethodPost, c.baseURL+"/jobs", &buf, writer.FormDataContentType())
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", fmt.Errorf("failed to decode response: %w", err)
+	}
+
+	return result.ID, nil
+}
+
+// GetJobStatus retrieves the current status of a batch transcription job.
+// The response includes job metadata such as creation time, status, and duration.
+func (c *BatchClient) GetJobStatus(ctx context.Context, jobID string) (*models.JobInfo, error) {
+	resp, err := c.doRequest(ctx, http.MethodGet, c.baseURL+"/jobs/"+jobID, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		Job models.JobInfo `json:"job"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("failed to decode job status: %w", err)
+	}
+
+	return &result.Job, nil
+}
+
+// GetTranscriptionResult retrieves the JSON transcript for a completed batch job.
+// The response includes the full transcript with all enabled enrichments such as
+// sentiment analysis, topics, chapters, and translations.
+func (c *BatchClient) GetTranscriptionResult(ctx context.Context, jobID string) (*models.TranscriptResult, error) {
+	url := fmt.Sprintf("%s/jobs/%s/transcript?format=json-v2", c.baseURL, jobID)
+
+	resp, err := c.doRequest(ctx, http.MethodGet, url, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
 
 	var result models.TranscriptResult
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+		return nil, fmt.Errorf("failed to decode transcript result: %w", err)
 	}
 
 	return &result, nil
+}
+
+// ListJobs retrieves a list of batch transcription jobs. The limit parameter
+// controls the maximum number of jobs to return (0 means no limit parameter is
+// sent, using the API default). The createdBefore parameter filters to jobs
+// created before the specified ISO 8601 timestamp (empty string omits the filter).
+func (c *BatchClient) ListJobs(ctx context.Context, limit int, createdBefore string) ([]models.JobInfo, error) {
+	url := c.baseURL + "/jobs"
+
+	// Build query params only if non-zero/non-empty.
+	sep := "?"
+	if limit > 0 {
+		url += fmt.Sprintf("%slimit=%d", sep, limit)
+		sep = "&"
+	}
+	if createdBefore != "" {
+		url += fmt.Sprintf("%screated_before=%s", sep, createdBefore)
+	}
+
+	resp, err := c.doRequest(ctx, http.MethodGet, url, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		Jobs []models.JobInfo `json:"jobs"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("failed to decode jobs list: %w", err)
+	}
+
+	return result.Jobs, nil
+}
+
+// DeleteJob deletes a batch transcription job. If force is true, the job will be
+// cancelled even if it is currently running.
+func (c *BatchClient) DeleteJob(ctx context.Context, jobID string, force bool) error {
+	url := c.baseURL + "/jobs/" + jobID
+	if force {
+		url += "?force=true"
+	}
+
+	resp, err := c.doRequest(ctx, http.MethodDelete, url, nil, "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	return nil
+}
+
+// GetTranscriptionText retrieves the transcript for a completed batch job in
+// plain text format.
+func (c *BatchClient) GetTranscriptionText(ctx context.Context, jobID string) (string, error) {
+	url := fmt.Sprintf("%s/jobs/%s/transcript?format=txt", c.baseURL, jobID)
+
+	resp, err := c.doRequest(ctx, http.MethodGet, url, nil, "")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read transcript text: %w", err)
+	}
+
+	return string(body), nil
+}
+
+// GetTranscriptionSRT retrieves the transcript for a completed batch job in
+// SRT subtitle format.
+func (c *BatchClient) GetTranscriptionSRT(ctx context.Context, jobID string) (string, error) {
+	url := fmt.Sprintf("%s/jobs/%s/transcript?format=srt", c.baseURL, jobID)
+
+	resp, err := c.doRequest(ctx, http.MethodGet, url, nil, "")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read transcript SRT: %w", err)
+	}
+
+	return string(body), nil
+}
+
+// GetFeatures retrieves available features from the Speechmatics feature discovery endpoint.
+// This calls GET /v1/discovery/features and returns supported languages, features, and translation pairs.
+func (c *BatchClient) GetFeatures(ctx context.Context) (*models.DiscoveryFeatures, error) {
+	// Note: discovery endpoint uses /v1, not /v2
+	// We need to adjust the URL to use the base without /v2
+	baseURL := c.baseURL
+	if strings.HasSuffix(baseURL, "/v2") {
+		baseURL = baseURL[:len(baseURL)-3]
+	}
+
+	resp, err := c.doRequest(ctx, "GET", baseURL+"/v1/discovery/features", nil, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var features models.DiscoveryFeatures
+	if err := json.NewDecoder(resp.Body).Decode(&features); err != nil {
+		return nil, fmt.Errorf("failed to decode discovery features: %w", err)
+	}
+
+	return &features, nil
 }
