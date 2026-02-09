@@ -1,15 +1,13 @@
-# Speechmatics Go Library
+# speechmatics-go
 
-A comprehensive Go client library for the Speechmatics real-time speech-to-text API. This library provides both batch and real-time transcription capabilities with a clean, idiomatic Go API.
+A Go client library for the [Speechmatics](https://www.speechmatics.com/) speech-to-text API v2, supporting both batch and real-time transcription.
 
-## Features
+[![Go Reference](https://pkg.go.dev/badge/github.com/jsgoecke/speechmatics-go.svg)](https://pkg.go.dev/github.com/jsgoecke/speechmatics-go)
+[![Go Report Card](https://goreportcard.com/badge/github.com/jsgoecke/speechmatics-go)](https://goreportcard.com/report/github.com/jsgoecke/speechmatics-go)
 
-- **Real-time transcription**: Stream audio data and receive transcription results in real-time via WebSocket
-- **Batch transcription**: Upload audio files for asynchronous transcription processing
-- **Easy configuration**: Simple, intuitive configuration options for both modes
-- **Type-safe**: Full type safety with comprehensive error handling
-- **Well-tested**: Comprehensive unit test coverage with 90%+ code coverage
-- **Production-ready**: Designed for high-performance, concurrent applications
+## Phoenix Architecture
+
+This library follows the [Phoenix Architecture](https://jasongoecke.substack.com/p/the-ashes-have-intent-phoenix-architecture) pattern -- rising from the ashes of a non-functional initial implementation through specification-driven TDD to a correct, production-ready client. Rather than preserving legacy code, the specification captures intent and the implementation was regenerated from scratch with independent correctness evaluation against the real Speechmatics API. The most durable systems are built from code that is meant to die; the ashes have intent.
 
 ## Installation
 
@@ -17,425 +15,262 @@ A comprehensive Go client library for the Speechmatics real-time speech-to-text 
 go get github.com/jsgoecke/speechmatics-go
 ```
 
-## Quick Start
+Requires Go 1.24+.
 
-### Real-time Transcription
-
-```go
-package main
-
-import (
-    "log"
-    "os"
-    "speechmatics-go/client"
-    "speechmatics-go/models"
-)
-
-func main() {
-    // Configure connection using environment variable for security
-    connection := models.ConnectionSettings{
-        BaseURL: "https://api.speechmatics.com",
-        APIKey:  os.Getenv("SPEECHMATICS_API_KEY"),
-        // Optional: customize auth endpoint and token refresh threshold
-        // AuthURL: "https://api.speechmatics.com/auth/token",
-        // TokenRefreshThreshold: 5 * time.Minute,
-    }
-
-    // Create real-time client
-    client := client.NewRealTimeClient(connection)
-
-    // Set up transcription callback
-    client.SetCallback(func(message client.RealTimeMessage) {
-        if message.Message == "RecognitionResult" {
-            for _, result := range message.Results {
-                for _, alt := range result.Alternatives {
-                    log.Printf("Transcribed: %s", alt.Content)
-                }
-            }
-        }
-    })
-
-    // Connect to the API
-    err := client.Connect()
-    if err != nil {
-        log.Fatal("Failed to connect:", err)
-    }
-    defer client.Disconnect()
-
-    // Start recognition
-    err = client.StartRecognition()
-    if err != nil {
-        log.Fatal("Failed to start recognition:", err)
-    }
-
-    // Send audio data (example)
-    audioData := []byte("your-audio-data-here")
-    err = client.SendAudio(audioData, "wav")
-    if err != nil {
-        log.Fatal("Failed to send audio:", err)
-    }
-
-    // Keep connection alive (in real app, handle audio streaming)
-    select {}
-}
-```
-
-### Batch Transcription
+## Quick Start - Batch Transcription
 
 ```go
 package main
 
 import (
-    "log"
-    "speechmatics-go/client"
-    "speechmatics-go/models"
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	"github.com/jsgoecke/speechmatics-go/client"
+	"github.com/jsgoecke/speechmatics-go/models"
 )
 
 func main() {
-    // Configure connection using environment variable for security
-    connection := models.ConnectionSettings{
-        BaseURL: "https://api.speechmatics.com",
-        APIKey:  os.Getenv("SPEECHMATICS_API_KEY"),
-        // Optional: customize auth endpoint and token refresh threshold
-        // AuthURL: "https://api.speechmatics.com/auth/token",
-        // TokenRefreshThreshold: 5 * time.Minute,
-    }
+	ctx := context.Background()
 
-    // Create batch client
-    client := client.NewBatchClient(connection)
+	// Configure connection (reads SPEECHMATICS_API_KEY from env if APIKey is empty)
+	settings := client.ConnectionSettings{
+		BatchURL: "https://asr.api.speechmatics.com/v2",
+	}
+	settings.Resolve()
 
-    // Configure transcription
-    config := models.BatchTranscriptionConfig{
-        Language:            "en",
-        EnablePartials:      true,
-        EnableEntities:      false,
-        AdditionalVocab:     []string{"custom", "terms"},
-        DiariazationEnabled: false,
-        PunctuationOverhaul: true,
-    }
+	auth := &client.APIKeyAuth{APIKey: os.Getenv("SPEECHMATICS_API_KEY")}
+	bc := client.NewBatchClient(settings, auth)
 
-    // Submit audio file for transcription
-    jobID, err := client.SubmitJob("audio.wav", config)
-    if err != nil {
-        log.Fatal("Failed to submit job:", err)
-    }
+	// Open audio file
+	file, err := os.Open("audio.wav")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer file.Close()
 
-    log.Printf("Job submitted with ID: %s", jobID)
+	// Configure and submit job
+	config := models.BatchJobConfig{
+		Type: "transcription",
+		TranscriptionConfig: &models.TranscriptionConfig{
+			Language: "en",
+		},
+	}
 
-    // Poll for results (in real app, use appropriate timing)
-    for {
-        status, err := client.GetJobStatus(jobID)
-        if err != nil {
-            log.Fatal("Failed to get job status:", err)
-        }
+	jobID, err := bc.SubmitJob(ctx, config, file, "audio.wav")
+	if err != nil {
+		log.Fatal("Failed to submit job:", err)
+	}
+	fmt.Printf("Job submitted: %s\n", jobID)
 
-        if status.Status == "done" {
-            break
-        }
+	// Poll for completion
+	for {
+		status, err := bc.GetJobStatus(ctx, jobID)
+		if err != nil {
+			log.Fatal("Failed to get status:", err)
+		}
+		if status.Job.Status == "done" {
+			break
+		}
+		if status.Job.Status == "rejected" {
+			log.Fatal("Job rejected")
+		}
+		fmt.Printf("Status: %s\n", status.Job.Status)
+		time.Sleep(5 * time.Second)
+	}
 
-        log.Printf("Job status: %s", status.Status)
-        time.Sleep(5 * time.Second)
-    }
-
-    // Get transcription results
-    results, err := client.GetTranscriptionResults(jobID)
-    if err != nil {
-        log.Fatal("Failed to get results:", err)
-    }
-
-    log.Printf("Transcription: %s", results.Text)
+	// Get transcript
+	result, err := bc.GetTranscriptionResult(ctx, jobID)
+	if err != nil {
+		log.Fatal("Failed to get transcript:", err)
+	}
+	for _, r := range result.Results {
+		for _, alt := range r.Alternatives {
+			fmt.Print(alt.Content)
+		}
+	}
+	fmt.Println()
 }
 ```
 
-## API Reference
-
-### Real-time Client
-
-#### `NewRealTimeClient(settings ConnectionSettings) *RealTimeClient`
-
-Creates a new real-time transcription client.
-
-**Parameters:**
-- `settings`: Connection configuration including API URL and key
-
-**Returns:**
-- `*RealTimeClient`: New client instance
-
-#### `SetConfig(config RealTimeTranscriptionConfig)`
-
-Configures transcription parameters.
-
-**Parameters:**
-- `config`: RealTimeTranscriptionConfig with transcription settings
-
-#### `SetCallback(callback RealTimeTranscriptionCallback)`
-
-Sets the callback function for handling transcription results.
-
-**Parameters:**
-- `callback`: Function called for each message from the API
-
-#### `Connect() error`
-
-Establishes WebSocket connection to the Speechmatics API.
-
-**Returns:**
-- `error`: nil on success, error on failure
-
-#### `Disconnect() error`
-
-Closes the WebSocket connection and cleans up resources.
-
-**Returns:**
-- `error`: Always returns nil
-
-#### `StartRecognition() error`
-
-Begins the recognition session with current configuration.
-
-**Returns:**
-- `error`: nil on success, error on failure
-
-#### `StopRecognition() error`
-
-Ends the current recognition session.
-
-**Returns:**
-- `error`: nil on success, error on failure
-
-#### `SendAudio(audioData []byte, format string) error`
-
-Sends audio data for transcription.
-
-**Parameters:**
-- `audioData`: Raw audio data (base64-encoded in production)
-- `format`: Audio format (e.g., "wav", "flac")
-
-**Returns:**
-- `error`: nil on success, error on failure
-
-#### `IsConnected() bool`
-
-Returns the current connection status.
-
-**Returns:**
-- `bool`: true if connected, false otherwise
-
-### Batch Client
-
-#### `NewBatchClient(settings ConnectionSettings) *BatchClient`
-
-Creates a new batch transcription client.
-
-**Parameters:**
-- `settings`: Connection configuration including API URL and key
-
-**Returns:**
-- `*BatchClient`: New client instance
-
-#### `SubmitJob(audioPath string, config BatchTranscriptionConfig) (string, error)`
-
-Submits an audio file for batch transcription.
-
-**Parameters:**
-- `audioPath`: Path to the audio file
-- `config`: Transcription configuration
-
-**Returns:**
-- `string`: Job ID for tracking
-- `error`: nil on success, error on failure
-
-#### `GetJobStatus(jobID string) (*JobStatus, error)`
-
-Retrieves the status of a batch transcription job.
-
-**Parameters:**
-- `jobID`: Job ID from SubmitJob
-
-**Returns:**
-- `*JobStatus`: Job status information
-- `error`: nil on success, error on failure
-
-#### `GetTranscriptionResults(jobID string) (*TranscriptionResults, error)`
-
-Retrieves the transcription results for a completed job.
-
-**Parameters:**
-- `jobID`: Job ID from SubmitJob
-
-**Returns:**
-- `*TranscriptionResults`: Transcription results
-- `error`: nil on success, error on failure
-
-### Configuration Types
-
-#### `RealTimeTranscriptionConfig`
+## Quick Start - Real-Time Transcription
 
 ```go
-type RealTimeTranscriptionConfig struct {
-    Language            string   // Language code (e.g., "en", "fr", "de")
-    EnablePartials      bool     // Enable partial transcription results
-    EnableEntities      bool     // Enable entity recognition
-    AdditionalVocab     []string // Custom vocabulary words
-    DiariazationEnabled bool     // Enable speaker diarization
-    PunctuationOverhaul bool     // Enable enhanced punctuation
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log"
+	"os"
+
+	"github.com/jsgoecke/speechmatics-go/client"
+	"github.com/jsgoecke/speechmatics-go/models"
+)
+
+func main() {
+	ctx := context.Background()
+
+	settings := client.ConnectionSettings{
+		RealtimeURL: "wss://eu2.rt.speechmatics.com/v2",
+	}
+	settings.Resolve()
+
+	auth := &client.APIKeyAuth{APIKey: os.Getenv("SPEECHMATICS_API_KEY")}
+	rtc := client.NewRealTimeClient(settings, auth)
+
+	// Register callbacks for transcript messages
+	rtc.OnAddTranscript(func(msg models.AddTranscriptMessage) {
+		fmt.Printf("[Final] %s\n", msg.Metadata.Transcript)
+	})
+	rtc.OnAddPartialTranscript(func(msg models.AddPartialTranscriptMessage) {
+		fmt.Printf("[Partial] %s\n", msg.Metadata.Transcript)
+	})
+	rtc.OnEndOfTranscript(func(msg models.EndOfTranscriptMessage) {
+		fmt.Println("Transcript complete.")
+	})
+
+	// Connect via WebSocket
+	if err := rtc.Connect(ctx); err != nil {
+		log.Fatal("Failed to connect:", err)
+	}
+	defer rtc.Close()
+
+	// Start recognition session
+	audioFormat := models.AudioFormat{
+		Type:       "file",
+	}
+	transcriptionConfig := models.TranscriptionConfig{
+		Language:       "en",
+		EnablePartials: true,
+	}
+	if err := rtc.StartRecognition(ctx, audioFormat, transcriptionConfig); err != nil {
+		log.Fatal("Failed to start recognition:", err)
+	}
+
+	// Stream audio in chunks
+	file, _ := os.Open("audio.wav")
+	defer file.Close()
+
+	buf := make([]byte, 4096)
+	for {
+		n, err := file.Read(buf)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := rtc.SendAudio(buf[:n]); err != nil {
+			log.Fatal("Failed to send audio:", err)
+		}
+	}
+
+	// Signal end of audio and wait for final transcript
+	rtc.SendEndOfStream()
+	rtc.WaitForEndOfTranscript(ctx)
 }
 ```
-
-#### `BatchTranscriptionConfig`
-
-```go
-type BatchTranscriptionConfig struct {
-    Language            string   // Language code (e.g., "en", "fr", "de")
-    EnablePartials      bool     // Enable partial transcription results
-    EnableEntities      bool     // Enable entity recognition
-    AdditionalVocab     []string // Custom vocabulary words
-    DiariazationEnabled bool     // Enable speaker diarization
-    PunctuationOverhaul bool     // Enable enhanced punctuation
-}
-```
-
-#### `ConnectionSettings`
-
-```go
-type ConnectionSettings struct {
-    BaseURL             string        // API base URL (e.g., "https://api.speechmatics.com")
-    APIKey              string        // Your Speechmatics API key
-    AuthURL             string        // Optional: Custom authentication endpoint (defaults to BaseURL + "/auth/token")
-    TokenRefreshThreshold time.Duration // Optional: Time before token expiry to refresh (defaults to 5 minutes)
-}
-```
-
-## Testing
-
-Run the test suite:
-
-```bash
-# Run all tests
-go test ./...
-
-# Run tests with coverage
-go test -cover ./...
-
-# Run specific package tests
-go test ./client
-
-# Run with verbose output
-go test -v ./client
-```
-
-### Test Coverage
-
-- **Core functionality**: 100% coverage for client creation, configuration, and basic operations
-- **Connection handling**: Tests for WebSocket connection lifecycle
-- **Message processing**: Tests for JSON marshaling/unmarshaling and message handling
-- **Error handling**: Comprehensive error scenario testing
-
-## Architecture
-
-### Real-time Client Architecture
-
-The real-time client uses a concurrent architecture with the following components:
-
-1. **Main Client**: Manages connection state and configuration
-2. **Reader Goroutine**: Handles incoming WebSocket messages and forwards to callback
-3. **Writer Goroutine**: Maintains connection with periodic ping messages
-4. **Message Queue**: Thread-safe message sending with mutex protection
-
-### Thread Safety
-
-- All public methods are safe for concurrent use
-- Internal state is protected with appropriate synchronization primitives
-- WebSocket operations use proper locking mechanisms
 
 ## Authentication
 
-The library implements a robust OAuth-style Bearer token authentication system:
+### Direct API Key
 
-- **Token-based Authentication**: API keys are exchanged for time-limited auth tokens
-- **Automatic Token Management**: Handles token acquisition, caching, and refreshing
-- **Thread-safe Implementation**: Concurrent-safe token access with mutex protection
-- **Configurable Refresh**: Token refresh occurs automatically before expiration
-
-### Authentication Flow
-
-1. The client stores your API key securely
-2. On first API request, the client exchanges your API key for a Bearer token
-3. The token is cached and used for all subsequent requests
-4. Before token expiration, the client automatically refreshes it
-5. All API requests include the Bearer token in the Authorization header
-
-### Environment Variables
-
-For security, the recommended approach is to provide your API key via environment variables:
+The simplest authentication method -- pass the API key directly as a Bearer token:
 
 ```go
-// Example using environment variables for secure API key handling
-connection := models.ConnectionSettings{
-    BaseURL: "https://api.speechmatics.com",
-    APIKey:  os.Getenv("SPEECHMATICS_API_KEY"),
+auth := &client.APIKeyAuth{APIKey: "your-api-key"}
+
+// Or read from environment variable automatically:
+// export SPEECHMATICS_API_KEY="your-api-key"
+auth := &client.APIKeyAuth{} // reads SPEECHMATICS_API_KEY from env
+```
+
+### JWT Authentication
+
+For enhanced security, exchange a long-lived API key for a short-lived JWT:
+
+```go
+auth := &client.JWTAuth{
+    APIKey: "your-long-lived-key",
+    TTL:    3600,   // Token lifetime in seconds (1 hour)
+    Type:   "batch", // "batch" or "rt" for real-time
 }
 ```
 
-## Error Handling
+The JWT is cached and automatically refreshed before expiration.
 
-The library provides comprehensive error handling:
+## Configuration Reference
 
-- **Connection errors**: WebSocket connection failures
-- **Authentication errors**: Invalid API key or authorization issues (with AuthError type)
-- **Token errors**: Token expiration or refresh failures
-- **Configuration errors**: Invalid transcription parameters
-- **Network errors**: Timeout and connectivity issues
-- **Data errors**: Malformed audio data or invalid parameters
+| Type | Description |
+|------|-------------|
+| `client.ConnectionSettings` | Batch/realtime URLs, API key, env var fallback via `Resolve()` |
+| `client.APIKeyAuth` | Direct API key authentication |
+| `client.JWTAuth` | JWT exchange authentication with auto-refresh |
+| `models.BatchJobConfig` | Top-level batch job config: type, transcription, notification |
+| `models.TranscriptionConfig` | Language, diarization, operating point, additional vocab, features |
+| `models.SentimentAnalysisConfig` | Enable sentiment analysis (empty struct pointer) |
+| `models.SummarizationConfig` | Enable summarization |
+| `models.AutoChaptersConfig` | Enable auto chapters |
+| `models.TopicDetectionConfig` | Enable topic detection |
+| `models.TranslationConfig` | Translation target languages |
+| `models.AudioEventsConfig` | Audio event detection |
+| `models.AudioFormat` | Real-time audio format (type, encoding, sample rate) |
 
-## Performance Considerations
+## Environment Variables
 
-- **Connection pooling**: Reuse connections when possible
-- **Efficient serialization**: Optimized JSON marshaling/unmarshaling
-- **Memory management**: Proper cleanup of resources
-- **Concurrent processing**: Non-blocking operations with goroutines
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `SPEECHMATICS_API_KEY` | API key for authentication | (required) |
+| `SPEECHMATICS_BATCH_URL` | Batch API base URL | `https://asr.api.speechmatics.com/v2` |
+| `SPEECHMATICS_RT_URL` | Real-time WebSocket URL | `wss://eu2.rt.speechmatics.com/v2` |
+
+## Testing
+
+```bash
+go test ./...              # Run all tests
+go test -race ./...        # With race detector
+go test -cover ./...       # With coverage
+go test -v ./client        # Verbose client tests
+go vet ./...               # Static analysis
+```
 
 ## Contributing
 
 1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+2. Create a feature branch (`git checkout -b feature/your-feature`)
 3. Write tests for new functionality
 4. Ensure all tests pass (`go test ./...`)
-5. Commit changes (`git commit -m 'Add amazing feature'`)
-6. Push to branch (`git push origin feature/amazing-feature`)
-7. Open a Pull Request
-
-### Development Guidelines
-
-- Follow Go naming conventions and idioms
-- Add comprehensive documentation for public APIs
-- Write tests for all new functionality
-- Update README for significant changes
-- Ensure code passes `go vet` and `golint`
+5. Commit changes
+6. Open a Pull Request
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Support
-
-For questions or issues:
-- Create an issue on GitHub
-- Check the [Speechmatics API documentation](https://docs.speechmatics.com)
-- Review the test cases for usage examples
+This project is licensed under the MIT License -- see the [LICENSE](LICENSE) file for details.
 
 ## Changelog
 
-### Version 1.1.0
-- Added OAuth-style Bearer token authentication system
-- Implemented automatic token acquisition, caching, and refresh
-- Added thread-safe token management with mutex protection
-- Enhanced error handling with dedicated AuthError type
-- Added secure API key handling via environment variables
-- Updated documentation and examples to demonstrate new authentication flow
+### v2.0.0 (Breaking Rewrite)
 
-### Version 1.0.0
-- Initial release with real-time and batch transcription support
-- Comprehensive test coverage
-- Production-ready implementation
-- Full documentation and examples
+Complete rewrite of the Speechmatics Go client following the [Phoenix Architecture](https://jasongoecke.substack.com/p/the-ashes-have-intent-phoenix-architecture) pattern.
+
+#### Breaking Changes
+- Removed old `Client` type with fictional OAuth authentication
+- Removed `AuthError`, `AuthToken`, and token refresh flow
+- `BatchClient` and `RealTimeClient` now use `AuthProvider` interface
+- All model types rewritten to match Speechmatics API v2 exactly
+- Real-time client now sends binary audio frames (not JSON-wrapped)
+- Real-time session ends with `EndOfStream` (not `StopRecognition`)
+
+#### Added
+- `AuthProvider` interface with `APIKeyAuth` and `JWTAuth` implementations
+- Full batch API: sentiment analysis, summarization, auto chapters, topic detection, translation, audio events, language identification
+- Full real-time API: 13 typed message callbacks, ForceEndOfUtterance, SetRecognitionConfig, WaitForEndOfTranscript
+- Feature discovery via GET /v1/discovery/features
+- Multiple transcript output formats (JSON, text, SRT)
+- Batch job management (list, delete with force)
+- Typed error types (APIError, WebSocketCloseError)

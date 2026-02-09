@@ -282,3 +282,24 @@ type AudioEventStats struct {
 	// TotalDuration is the combined duration of all occurrences in seconds.
 	TotalDuration float64 `json:"total_duration,omitempty"`
 }
+
+// DiscoveryFeatures represents the response from the feature discovery endpoint.
+type DiscoveryFeatures struct {
+	// Batch contains available batch transcription features per language.
+	Batch map[string]LanguageFeatures `json:"batch,omitempty"`
+
+	// Realtime contains available real-time transcription features per language.
+	Realtime map[string]LanguageFeatures `json:"realtime,omitempty"`
+}
+
+// LanguageFeatures describes the features available for a specific language.
+type LanguageFeatures struct {
+	// Diarization lists supported diarization modes (e.g., "speaker", "channel").
+	Diarization []string `json:"diarization,omitempty"`
+
+	// Features lists supported feature names (e.g., "sentiment_analysis", "summarization").
+	Features []string `json:"features,omitempty"`
+
+	// TranslationPairs lists supported translation target languages.
+	TranslationPairs []string `json:"translation_pairs,omitempty"`
+}

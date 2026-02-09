@@ -16,11 +16,11 @@
 Delete the old base `Client` struct, `AuthError`, `AuthToken`, the fictional OAuth `ensureValidToken` flow, `makeAuthenticatedRequest`, and all placeholder batch/realtime methods from `client/client.go`. Remove old model types that will be replaced (`BatchTranscription`, `RealtimeTranscription`, `TranscriptionResult` from the old models). Remove `models/config_test.go` (broken, uses old flat field names). Preserve the `client/` and `models/` package directories.
 
 **Acceptance**:
-- [ ] `client/client.go` is removed or emptied (only package declaration remains if needed)
-- [ ] Old model types are removed from `models/`
-- [ ] `models/config_test.go` (broken test) is removed
-- [ ] Existing `BatchClient` and `RealTimeClient` files are preserved (will be rewritten in later tasks)
-- [ ] `go build ./...` compiles (may have unused import warnings, that's OK temporarily)
+- [X] `client/client.go` is removed or emptied (only package declaration remains if needed)
+- [X] Old model types are removed from `models/`
+- [X] `models/config_test.go` (broken test) is removed
+- [X] Existing `BatchClient` and `RealTimeClient` files are preserved (will be rewritten in later tasks)
+- [X] `go build ./...` compiles (may have unused import warnings, that's OK temporarily)
 
 ---
 
@@ -34,13 +34,13 @@ Delete the old base `Client` struct, `AuthError`, `AuthToken`, the fictional OAu
 Implement `APIError` and `WebSocketCloseError` per data-model.md. Both implement the `error` interface. `APIError` supports `Unwrap()` for error chaining. Write tests: `Error()` string formatting, `Unwrap()` behavior, `errors.As` type assertions.
 
 **Acceptance**:
-- [ ] `APIError` has `StatusCode`, `Message`, `Err` fields
-- [ ] `APIError.Error()` returns formatted string with HTTP status code
-- [ ] `APIError.Unwrap()` returns inner error
-- [ ] `WebSocketCloseError` has `Code`, `Type`, `Reason` fields
-- [ ] `WebSocketCloseError.Error()` returns formatted string with close code
-- [ ] Tests cover all branches including nil inner error
-- [ ] `errors.As` works correctly with `APIError`
+- [X] `APIError` has `StatusCode`, `Message`, `Err` fields
+- [X] `APIError.Error()` returns formatted string with HTTP status code
+- [X] `APIError.Unwrap()` returns inner error
+- [X] `WebSocketCloseError` has `Code`, `Type`, `Reason` fields
+- [X] `WebSocketCloseError.Error()` returns formatted string with close code
+- [X] Tests cover all branches including nil inner error
+- [X] `errors.As` works correctly with `APIError`
 
 ---
 
@@ -58,12 +58,12 @@ Implement all batch job configuration structs per data-model.md: `BatchJobConfig
 Write JSON round-trip tests: marshal to JSON, verify field names match API, unmarshal back and compare. Test presence-based activation (empty struct pointer serializes to `{}`). Test `omitempty` behavior (nil pointers omitted).
 
 **Acceptance**:
-- [ ] All 20 config types implemented with correct JSON tags
-- [ ] `SentimentAnalysisConfig{}` serializes to `{}`
-- [ ] `AutoChaptersConfig{}` serializes to `{}`
-- [ ] Nil pointer fields are omitted from JSON
-- [ ] Round-trip marshal/unmarshal preserves all field values
-- [ ] Full `BatchJobConfig` with all sub-configs produces correct nested JSON
+- [X] All 20 config types implemented with correct JSON tags
+- [X] `SentimentAnalysisConfig{}` serializes to `{}`
+- [X] `AutoChaptersConfig{}` serializes to `{}`
+- [X] Nil pointer fields are omitted from JSON
+- [X] Round-trip marshal/unmarshal preserves all field values
+- [X] Full `BatchJobConfig` with all sub-configs produces correct nested JSON
 
 ---
 
@@ -79,12 +79,12 @@ Implement all batch response structs per data-model.md: `TranscriptResult`, `Job
 Write deserialization tests using sample JSON from contracts/batch-api.md. Test full response with all optional sections present. Test response with only basic transcript (no intelligence features). Test self-referential `ResultItem` (entity with `spoken_form`/`written_form`).
 
 **Acceptance**:
-- [ ] All 17 response types implemented with correct JSON tags
-- [ ] Full API response JSON deserializes correctly into `TranscriptResult`
-- [ ] `SpeakerSentimentCounts` embedding flattens correctly in JSON
-- [ ] Entity `ResultItem` with nested `SpokenForm`/`WrittenForm` deserializes correctly
-- [ ] `Translations` map[string][]TranslationSegment deserializes correctly
-- [ ] `AudioEventSummary` map[string]AudioEventStats deserializes correctly
+- [X] All 17 response types implemented with correct JSON tags
+- [X] Full API response JSON deserializes correctly into `TranscriptResult`
+- [X] `SpeakerSentimentCounts` embedding flattens correctly in JSON
+- [X] Entity `ResultItem` with nested `SpokenForm`/`WrittenForm` deserializes correctly
+- [X] `Translations` map[string][]TranslationSegment deserializes correctly
+- [X] `AudioEventSummary` map[string]AudioEventStats deserializes correctly
 
 ---
 
@@ -104,12 +104,12 @@ Implement all real-time message structs per data-model.md:
 Write JSON serialization tests for all client→server messages (marshal). Write deserialization tests for all server→client messages (unmarshal from sample JSON per contracts/realtime-api.md). Verify `RTTranscriptionConfig` does NOT embed `TranscriptionConfig` and serializes fields at the same level.
 
 **Acceptance**:
-- [ ] All 18 real-time message types implemented with correct JSON tags
-- [ ] `StartRecognitionMessage` serializes with `audio_format` and `transcription_config` at correct nesting
-- [ ] `RTTranscriptionConfig` fields serialize at the same level (no nested `transcription_config` key)
-- [ ] `EndOfStreamMessage` includes `last_seq_no`
-- [ ] All server→client messages deserialize correctly from sample JSON
-- [ ] `TranscriptMessage` reuses batch `ResultItem` type
+- [X] All 18 real-time message types implemented with correct JSON tags
+- [X] `StartRecognitionMessage` serializes with `audio_format` and `transcription_config` at correct nesting
+- [X] `RTTranscriptionConfig` fields serialize at the same level (no nested `transcription_config` key)
+- [X] `EndOfStreamMessage` includes `last_seq_no`
+- [X] All server→client messages deserialize correctly from sample JSON
+- [X] `TranscriptMessage` reuses batch `ResultItem` type
 
 ---
 
@@ -125,13 +125,13 @@ Write JSON serialization tests for all client→server messages (marshal). Write
 Implement `ConnectionSettings` with env var fallbacks (`SPEECHMATICS_API_KEY`, `SPEECHMATICS_BATCH_URL`, `SPEECHMATICS_RT_URL`). Implement `AuthProvider` interface with `GetToken(ctx) (string, error)`. Implement `APIKeyAuth` that returns API key directly as Bearer token with env var fallback. Write tests: explicit API key, env var fallback, missing API key error, default URLs.
 
 **Acceptance**:
-- [ ] `ConnectionSettings` resolves `APIKey` from env when field is empty
-- [ ] `ConnectionSettings` resolves `BatchURL` from `SPEECHMATICS_BATCH_URL` env var
-- [ ] `ConnectionSettings` resolves `RealtimeURL` from `SPEECHMATICS_RT_URL` env var
-- [ ] `APIKeyAuth.GetToken()` returns API key directly
-- [ ] `APIKeyAuth.GetToken()` falls back to env var
-- [ ] `APIKeyAuth.GetToken()` returns error when no key available
-- [ ] Tests use `t.Setenv()` for env var testing (auto-cleanup)
+- [X] `ConnectionSettings` resolves `APIKey` from env when field is empty
+- [X] `ConnectionSettings` resolves `BatchURL` from `SPEECHMATICS_BATCH_URL` env var
+- [X] `ConnectionSettings` resolves `RealtimeURL` from `SPEECHMATICS_RT_URL` env var
+- [X] `APIKeyAuth.GetToken()` returns API key directly
+- [X] `APIKeyAuth.GetToken()` falls back to env var
+- [X] `APIKeyAuth.GetToken()` returns error when no key available
+- [X] Tests use `t.Setenv()` for env var testing (auto-cleanup)
 
 ---
 
@@ -145,14 +145,14 @@ Implement `ConnectionSettings` with env var fallbacks (`SPEECHMATICS_API_KEY`, `
 Implement `JWTAuth` that exchanges long-lived API key for short-lived JWT via `POST {ManagementPlatformURL}/v1/api_keys?type={batch|rt}` with `{"ttl": N}` body. Cache token with `sync.RWMutex`. Auto-refresh before expiry (safety margin). Write tests with `httptest.NewServer` mock: successful token exchange, caching behavior, refresh on expiry, concurrent access, HTTP error handling.
 
 **Acceptance**:
-- [ ] `JWTAuth.GetToken()` calls management platform with correct URL, method, body, and auth header
-- [ ] Response `key_value` is returned and cached
-- [ ] Subsequent calls return cached token without HTTP request
-- [ ] Expired token triggers re-fetch
-- [ ] `sync.RWMutex` protects concurrent access
-- [ ] HTTP errors return wrapped `APIError`
-- [ ] Management platform URL defaults to `https://mp.speechmatics.com`
-- [ ] `go test -race` passes
+- [X] `JWTAuth.GetToken()` calls management platform with correct URL, method, body, and auth header
+- [X] Response `key_value` is returned and cached
+- [X] Subsequent calls return cached token without HTTP request
+- [X] Expired token triggers re-fetch
+- [X] `sync.RWMutex` protects concurrent access
+- [X] HTTP errors return wrapped `APIError`
+- [X] Management platform URL defaults to `https://mp.speechmatics.com`
+- [X] `go test -race` passes
 
 ---
 
@@ -175,14 +175,14 @@ Rewrite `BatchClient` using `AuthProvider` for auth (not direct API key). Implem
 Write tests with `httptest.NewServer`: verify multipart body structure, config JSON nesting, Authorization header, response deserialization, error handling (401, 404, 429).
 
 **Acceptance**:
-- [ ] `SubmitJob` sends multipart form with `data_file` and `config` parts
-- [ ] `config` JSON has correct nesting (type, transcription_config, sub-configs)
-- [ ] `SubmitJobFromURL` omits `data_file` part when `FetchData` is set
-- [ ] Authorization header is `Bearer <token>` from AuthProvider
-- [ ] `GetJobStatus` returns `JobInfo` from nested `job` field
-- [ ] `GetTranscriptionResult` deserializes full `TranscriptResult`
-- [ ] API errors return `*APIError` with correct status code
-- [ ] Resources cleaned up (`resp.Body.Close()`)
+- [X] `SubmitJob` sends multipart form with `data_file` and `config` parts
+- [X] `config` JSON has correct nesting (type, transcription_config, sub-configs)
+- [X] `SubmitJobFromURL` omits `data_file` part when `FetchData` is set
+- [X] Authorization header is `Bearer <token>` from AuthProvider
+- [X] `GetJobStatus` returns `JobInfo` from nested `job` field
+- [X] `GetTranscriptionResult` deserializes full `TranscriptResult`
+- [X] API errors return `*APIError` with correct status code
+- [X] Resources cleaned up (`resp.Body.Close()`)
 
 ---
 
@@ -202,12 +202,12 @@ Add to `BatchClient`:
 Write tests: list pagination params, force delete query param, text/SRT response handling, error cases.
 
 **Acceptance**:
-- [ ] `ListJobs` passes `limit` and `created_before` query params
-- [ ] `ListJobs` returns `[]JobInfo` from `jobs` array
-- [ ] `DeleteJob` calls correct endpoint with optional `?force=true`
-- [ ] `GetTranscriptionText` returns raw text body
-- [ ] `GetTranscriptionSRT` returns raw SRT body
-- [ ] All methods use AuthProvider for auth
+- [X] `ListJobs` passes `limit` and `created_before` query params
+- [X] `ListJobs` returns `[]JobInfo` from `jobs` array
+- [X] `DeleteJob` calls correct endpoint with optional `?force=true`
+- [X] `GetTranscriptionText` returns raw text body
+- [X] `GetTranscriptionSRT` returns raw SRT body
+- [X] All methods use AuthProvider for auth
 
 ---
 
@@ -232,14 +232,14 @@ Rewrite `RealTimeClient` using `AuthProvider` for auth. Implement:
 Write tests with mock WebSocket server (httptest + gorilla upgrader): connection with auth header, StartRecognition message format, binary audio frames, EndOfStream with correct seq_no, graceful shutdown.
 
 **Acceptance**:
-- [ ] WebSocket connects to correct URL with `Authorization: Bearer` header
-- [ ] `StartRecognition` sends correct JSON with `audio_format` and `transcription_config`
-- [ ] `SendAudio` sends binary frames (not JSON)
-- [ ] Sequence number increments with each `SendAudio` call
-- [ ] `SendEndOfStream` includes correct `last_seq_no`
-- [ ] Write operations use mutex for thread safety
-- [ ] Reader goroutine starts after `Connect` and stops on `Close`
-- [ ] `go test -race` passes
+- [X] WebSocket connects to correct URL with `Authorization: Bearer` header
+- [X] `StartRecognition` sends correct JSON with `audio_format` and `transcription_config`
+- [X] `SendAudio` sends binary frames (not JSON)
+- [X] Sequence number increments with each `SendAudio` call
+- [X] `SendEndOfStream` includes correct `last_seq_no`
+- [X] Write operations use mutex for thread safety
+- [X] Reader goroutine starts after `Connect` and stops on `Close`
+- [X] `go test -race` passes
 
 ---
 
@@ -274,13 +274,13 @@ Handle unknown message types gracefully (log or dispatch to generic callback, do
 Write tests: each callback type dispatched correctly, unknown message doesn't crash, ForceEndOfUtterance message format, SetRecognitionConfig message format, WaitForEndOfTranscript blocks then returns.
 
 **Acceptance**:
-- [ ] All 13 server message types dispatched to correct typed callbacks
-- [ ] Unknown message type does not panic
-- [ ] `ForceEndOfUtterance` sends correct JSON message
-- [ ] `SetRecognitionConfig` sends correct JSON with `transcription_config`
-- [ ] `WaitForEndOfTranscript` blocks until `EndOfTranscript` received or context cancelled
-- [ ] Callbacks are thread-safe (invoked from reader goroutine)
-- [ ] `go test -race` passes
+- [X] All 13 server message types dispatched to correct typed callbacks
+- [X] Unknown message type does not panic
+- [X] `ForceEndOfUtterance` sends correct JSON message
+- [X] `SetRecognitionConfig` sends correct JSON with `transcription_config`
+- [X] `WaitForEndOfTranscript` blocks until `EndOfTranscript` received or context cancelled
+- [X] Callbacks are thread-safe (invoked from reader goroutine)
+- [X] `go test -race` passes
 
 ---
 
@@ -301,9 +301,9 @@ Add `DiscoveryFeatures` response model to `models/batch_response.go` with langua
 Write tests: mock response deserialization, error handling.
 
 **Acceptance**:
-- [ ] `GetFeatures` calls correct endpoint with auth
-- [ ] Response deserialized into typed struct
-- [ ] Error handling consistent with other BatchClient methods
+- [X] `GetFeatures` calls correct endpoint with auth
+- [X] Response deserialized into typed struct
+- [X] Error handling consistent with other BatchClient methods
 
 ---
 
@@ -323,10 +323,10 @@ Rewrite both examples to use the new API per quickstart.md:
 Both examples must compile (`go build ./examples/...`).
 
 **Acceptance**:
-- [ ] Both examples compile successfully
-- [ ] `batch_example.go` demonstrates full feature set (all intelligence configs)
-- [ ] `realtime_example.go` demonstrates correct protocol (binary audio, callbacks, EndOfStream)
-- [ ] Examples use env vars for API key (not hardcoded)
+- [X] Both examples compile successfully
+- [X] `batch_example.go` demonstrates full feature set (all intelligence configs)
+- [X] `realtime_example.go` demonstrates correct protocol (binary audio, callbacks, EndOfStream)
+- [X] Examples use env vars for API key (not hardcoded)
 
 ---
 
@@ -350,10 +350,10 @@ Update `CLAUDE.md`:
 - Remove known issue about broken config_test.go
 
 **Acceptance**:
-- [ ] README has correct usage examples matching new API
-- [ ] README includes v2.0.0 changelog entry
-- [ ] CLAUDE.md reflects new architecture accurately
-- [ ] No references to old Client, AuthToken, or OAuth flow
+- [X] README has correct usage examples matching new API
+- [X] README includes v2.0.0 changelog entry
+- [X] CLAUDE.md reflects new architecture accurately
+- [X] No references to old Client, AuthToken, or OAuth flow
 
 ---
 
@@ -377,12 +377,12 @@ Run full quality gate:
 Fix any gaps discovered during verification.
 
 **Acceptance**:
-- [ ] `go vet ./...` passes with no warnings
-- [ ] `go test ./...` passes (0 failures)
-- [ ] `go test -cover ./...` shows >= 80% for `client/` and `models/`
-- [ ] `go test -race ./...` passes (0 races)
-- [ ] `grep -rn "TODO\|FIXME" client/ models/` returns nothing
-- [ ] All exported symbols have Godoc comments
+- [X] `go vet ./...` passes with no warnings
+- [X] `go test ./...` passes (0 failures)
+- [X] `go test -cover ./...` shows >= 80% for `client/` and `models/`
+- [X] `go test -race ./...` passes (0 races)
+- [X] `grep -rn "TODO\|FIXME" client/ models/` returns nothing
+- [X] All exported symbols have Godoc comments
 
 ---
 

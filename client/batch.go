@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/jsgoecke/speechmatics-go/models"
 )
@@ -297,4 +298,28 @@ func (c *BatchClient) GetTranscriptionSRT(ctx context.Context, jobID string) (st
 	}
 
 	return string(body), nil
+}
+
+// GetFeatures retrieves available features from the Speechmatics feature discovery endpoint.
+// This calls GET /v1/discovery/features and returns supported languages, features, and translation pairs.
+func (c *BatchClient) GetFeatures(ctx context.Context) (*models.DiscoveryFeatures, error) {
+	// Note: discovery endpoint uses /v1, not /v2
+	// We need to adjust the URL to use the base without /v2
+	baseURL := c.baseURL
+	if strings.HasSuffix(baseURL, "/v2") {
+		baseURL = baseURL[:len(baseURL)-3]
+	}
+
+	resp, err := c.doRequest(ctx, "GET", baseURL+"/v1/discovery/features", nil, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	var features models.DiscoveryFeatures
+	if err := json.NewDecoder(resp.Body).Decode(&features); err != nil {
+		return nil, fmt.Errorf("failed to decode discovery features: %w", err)
+	}
+
+	return &features, nil
 }

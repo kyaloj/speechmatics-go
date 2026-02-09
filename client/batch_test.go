@@ -623,3 +623,67 @@ func TestBatchClient_APIError429(t *testing.T) {
 		t.Errorf("expected status 429, got %d", apiErr.StatusCode)
 	}
 }
+
+func TestBatchClient_GetFeatures(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Errorf("expected GET, got %s", r.Method)
+		}
+		if r.URL.Path != "/v1/discovery/features" {
+			t.Errorf("expected /v1/discovery/features, got %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("expected Bearer test-token auth header")
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{
+			"batch": {
+				"en": {
+					"diarization": ["speaker", "channel"],
+					"features": ["sentiment_analysis", "summarization", "auto_chapters", "topic_detection"],
+					"translation_pairs": ["es", "fr", "de"]
+				}
+			},
+			"realtime": {
+				"en": {
+					"diarization": ["speaker"],
+					"features": ["translation"],
+					"translation_pairs": ["es"]
+				}
+			}
+		}`))
+	}))
+	defer server.Close()
+
+	// Use server.URL + "/v2" as base to test the /v2 stripping logic
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL + "/v2"},
+		&mockAuth{token: "test-token"},
+	)
+
+	features, err := client.GetFeatures(context.Background())
+	if err != nil {
+		t.Fatalf("GetFeatures failed: %v", err)
+	}
+
+	if len(features.Batch) != 1 {
+		t.Fatalf("expected 1 batch language, got %d", len(features.Batch))
+	}
+
+	en := features.Batch["en"]
+	if len(en.Diarization) != 2 {
+		t.Errorf("expected 2 diarization modes, got %d", len(en.Diarization))
+	}
+	if len(en.Features) != 4 {
+		t.Errorf("expected 4 features, got %d", len(en.Features))
+	}
+	if len(en.TranslationPairs) != 3 {
+		t.Errorf("expected 3 translation pairs, got %d", len(en.TranslationPairs))
+	}
+
+	if len(features.Realtime) != 1 {
+		t.Fatalf("expected 1 realtime language, got %d", len(features.Realtime))
+	}
+}

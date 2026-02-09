@@ -4,46 +4,68 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Agent Teams
 
-Always use agent teams (parallel subagents via the Task tool) when working in this repository. Prefer spawning multiple agents in parallel for independent tasks such as researching different parts of the codebase, running tests while editing files, or exploring multiple approaches simultaneously. Always use the Opus 4.6 model (`model: "opus"`) for subagents.
+Always use agent teams (parallel subagents via the Task tool) when working in this repository. Prefer spawning multiple agents in parallel for independent tasks. Always use the Opus 4.6 model (`model: "opus"`) for subagents.
 
 ## Build & Test Commands
 
 ```bash
 go test ./...                          # Run all tests
 go test -v ./client                    # Run client tests with verbose output
-go test -v -run TestAuthTokenRequest ./client  # Run a single test
+go test -v -run TestBatchClient ./client  # Run a single test
 go test -cover ./...                   # Run tests with coverage
+go test -race ./...                    # Run tests with race detector
 go vet ./...                           # Static analysis
 ```
 
-**Known issue:** `models/config_test.go` has compilation errors — `TestBatchTranscriptionConfig` uses old flat field names (`Language`, `DiarizationEnabled`, etc.) that no longer exist on `BatchTranscriptionConfig` after it was refactored to use a nested `TranscriptionConfig` struct. The `client/` tests pass fine.
-
 ## Architecture
 
-This is a Go client library for the Speechmatics speech-to-text API with two operation modes:
+Go client library for the Speechmatics speech-to-text API v2.
 
-### Two Client Layers
+### Authentication Layer (client/auth.go)
 
-There are **two separate client implementations** that coexist in the `client/` package:
+- `AuthProvider` interface with `GetToken(ctx) (string, error)`
+- `APIKeyAuth` -- returns API key directly as Bearer token, env var fallback
+- `JWTAuth` -- exchanges API key for JWT via management platform, RWMutex-cached, auto-refresh
+- `ConnectionSettings` -- batch/realtime URLs and API key with env var fallback and Resolve()
 
-1. **Base `Client`** (`client/client.go`) — Handles OAuth-style auth (API key → Bearer token exchange with automatic refresh via `ensureValidToken`). Contains `makeAuthenticatedRequest` helper and placeholder batch/realtime methods. Uses `models.AuthToken` with mutex-protected caching.
+### Batch Client (client/batch.go)
 
-2. **`BatchClient`** (`client/batch.go`) — Standalone HTTP client for batch transcription. Does **not** use the base `Client` or its auth flow — instead passes `APIKey` directly as a Bearer token in request headers. Implements `SubmitJob` (multipart upload), `GetJobStatus`, and `GetTranscriptionResults`.
+HTTP client for batch transcription. Uses AuthProvider for auth.
+- `SubmitJob` -- multipart POST to /v2/jobs with config JSON + audio file
+- `SubmitJobFromURL` -- POST with fetch_data, no audio upload
+- `GetJobStatus` -- GET /v2/jobs/{id}, nested job response
+- `GetTranscriptionResult` -- GET /v2/jobs/{id}/transcript?format=json-v2
+- `ListJobs`, `DeleteJob`, `GetTranscriptionText`, `GetTranscriptionSRT`
+- `GetFeatures` -- GET /v1/discovery/features
 
-3. **`RealTimeClient`** (`client/realtime.go`) — WebSocket-based client using gorilla/websocket. Also does **not** use the base `Client` auth. Runs two goroutines: a `reader` for incoming messages dispatched to a callback, and a `writer` for keepalive pings. Thread safety via `writeMutex`.
+### Real-Time Client (client/realtime.go)
 
-The base `Client` and the `BatchClient`/`RealTimeClient` are not yet integrated — they have overlapping responsibility for auth and API interaction.
+WebSocket client using gorilla/websocket. Uses AuthProvider for auth.
+- `Connect` -- WebSocket with Bearer auth header
+- `StartRecognition` -- JSON text frame with audio_format + transcription_config
+- `SendAudio` -- binary WebSocket frames with seq_no tracking
+- `SendEndOfStream` -- EndOfStream with last_seq_no
+- 13 typed callbacks for all server message types
+- `ForceEndOfUtterance`, `SetRecognitionConfig` mid-session
+- `WaitForEndOfTranscript` with context cancellation
+- Thread-safe via write mutex
 
-### Models
+### Models (models/)
 
-- `models/config.go` — Connection settings, auth token, and transcription configs. `BatchTranscriptionConfig` uses a nested `TranscriptionConfig` struct matching the API's JSON format. `SentimentAnalysisConfig` is an empty struct (presence alone enables the feature).
-- `models/models.go` — Response types: `TranscriptResult`, `TranscriptItem`, `Alternative`, `SentimentAnalysis`, and related structs.
+- `config.go` -- BatchJobConfig, TranscriptionConfig, and all sub-configs (20 types)
+- `batch_response.go` -- TranscriptResult and all response types (17+ types)
+- `realtime_messages.go` -- All RT message types (19 types)
+
+### Error Types (client/errors.go)
+
+- `APIError` -- HTTP errors with status code, message, Unwrap() for error chaining
+- `WebSocketCloseError` -- WebSocket close events with typed close codes
 
 ### Key API Details
 
-- Batch API base path: `/jobs` (submit), `/jobs/{id}` (status), `/jobs/{id}/transcript` (results)
-- Real-time WebSocket path: `/v2/realtime`
-- Diarization is enabled via the string value `"speaker"` (not a boolean)
-- Sentiment analysis is enabled by including an empty `sentiment_analysis_config` object in the request
-- Batch config JSON nests transcription settings under `transcription_config`
-- Additional vocab items use `AdditionalVocabItem{Content: "word"}` struct format
+- Auth: Direct API key as Bearer token (not OAuth)
+- Batch API: /v2/jobs endpoints
+- Real-time WebSocket: wss://{region}.rt.speechmatics.com/v2
+- Audio: Binary WebSocket frames (not JSON-wrapped)
+- Session end: EndOfStream with last_seq_no (not StopRecognition)
+- Feature activation: Empty struct pointers (e.g., &SentimentAnalysisConfig{})
