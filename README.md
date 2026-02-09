@@ -229,6 +229,94 @@ The JWT is cached and automatically refreshed before expiration.
 | `SPEECHMATICS_BATCH_URL` | Batch API base URL | `https://asr.api.speechmatics.com/v2` |
 | `SPEECHMATICS_RT_URL` | Real-time WebSocket URL | `wss://eu2.rt.speechmatics.com/v2` |
 
+## CLI
+
+The Speechmatics CLI provides command-line access to batch transcription, real-time transcription, and feature discovery.
+
+### CLI Installation
+
+```bash
+go install github.com/jsgoecke/speechmatics-go/cmd/speechmatics@latest
+```
+
+### CLI Usage
+
+**Batch transcription:**
+
+```bash
+# Submit a local audio file and wait for results
+speechmatics batch submit --audio-file recording.wav --language en --wait
+
+# Submit from URL with text output
+speechmatics batch submit --audio-url https://example.com/audio.wav --language en --wait --format text
+
+# Check job status
+speechmatics batch status --job-id <id>
+
+# Get transcript in SRT format
+speechmatics batch transcript --job-id <id> --format srt
+
+# List recent jobs
+speechmatics batch list --limit 10
+
+# Delete a job
+speechmatics batch delete --job-id <id>
+```
+
+**Real-time transcription:**
+
+```bash
+# Transcribe a raw audio file
+speechmatics rt transcribe --audio-file recording.raw --language en --encoding pcm_s16le --sample-rate 16000
+
+# Pipe audio from stdin
+cat audio.raw | speechmatics rt transcribe --language en --encoding pcm_s16le --sample-rate 16000
+```
+
+**Feature discovery:**
+
+```bash
+# List available features
+speechmatics features
+
+# Features for a specific language in JSON format
+speechmatics features --language en --output json
+```
+
+### CLI Configuration
+
+Create a config file at `~/.speechmatics/config.yaml`:
+
+```yaml
+api_key: "your-api-key"
+batch_url: "https://asr.api.speechmatics.com/v2"
+rt_url: "wss://eu2.rt.speechmatics.com/v2"
+auth_mode: "apikey"
+```
+
+### CLI Authentication
+
+Authentication is resolved in order of precedence:
+
+1. `--api-key` flag
+2. `SPEECHMATICS_API_KEY` environment variable
+3. Config file (`~/.speechmatics/config.yaml`)
+
+### Global Flags
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--api-key` | Speechmatics API key | |
+| `--batch-url` | Batch API base URL | `https://asr.api.speechmatics.com/v2` |
+| `--rt-url` | Real-time WebSocket URL | `wss://eu2.rt.speechmatics.com/v2` |
+| `--auth-mode` | Authentication mode (`apikey` or `jwt`) | `apikey` |
+| `--jwt-ttl` | JWT token TTL in seconds | `3600` |
+| `--jwt-type` | JWT token type (`batch` or `rt`) | `batch` |
+| `--config` | Path to config file | `~/.speechmatics/config.yaml` |
+| `--output` | Output format (`text`, `json`, `srt`) | `text` |
+| `--quiet` | Suppress non-essential output | `false` |
+| `--verbose` | Enable verbose/debug output | `false` |
+
 ## Testing
 
 ```bash

@@ -133,7 +133,7 @@
 
 ### Implementation for User Story 6
 
-- [ ] T019 [US6] Add config file integration tests in `cmd/speechmatics/config_test.go` — test that config file values are used when flags are absent, flag overrides config, env var overrides config but not flag, custom --config path works, config file with all fields
+- [X] T019 [US6] Add config file integration tests in `cmd/speechmatics/config_test.go` — test that config file values are used when flags are absent, flag overrides config, env var overrides config but not flag, custom --config path works, config file with all fields
 
 **Checkpoint**: Config file fully integrated with all commands.
 
@@ -143,8 +143,8 @@
 
 **Purpose**: Documentation, quality gates, and final validation
 
-- [ ] T020 [P] Update README.md with CLI installation (`go install`), usage examples from quickstart.md, command reference
-- [ ] T021 [P] Update CLAUDE.md with CLI architecture (cmd/speechmatics/ layout, cobra commands, config precedence)
+- [X] T020 [P] Update README.md with CLI installation (`go install`), usage examples from quickstart.md, command reference
+- [X] T021 [P] Update CLAUDE.md with CLI architecture (cmd/speechmatics/ layout, cobra commands, config precedence)
 - [ ] T022 Run quality gate: `go vet ./...`, `go test -race ./...`, `go test -cover ./...` (>= 80%), verify no TODOs/FIXMEs, all exported symbols have Godoc comments
 - [ ] T023 Run quickstart.md validation: verify all example commands in quickstart.md compile and parse correctly (flag validation, not live API calls)
 
