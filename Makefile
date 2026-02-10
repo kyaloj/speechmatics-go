@@ -9,7 +9,7 @@ COVERAGE_THRESHOLD := 80
 DIST_DIR := dist
 
 # Cross-compilation targets
-PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
 .PHONY: all check ci lint vet security test build release clean install-tools help
 
@@ -59,6 +59,7 @@ release: ## Cross-compile release binaries into dist/
 		OS=$${platform%/*}; \
 		ARCH=$${platform#*/}; \
 		OUTPUT=$(DIST_DIR)/$(BINARY_NAME)-$${OS}-$${ARCH}; \
+		if [ "$$OS" = "windows" ]; then OUTPUT=$${OUTPUT}.exe; fi; \
 		echo "Building $$OUTPUT..."; \
 		GOOS=$$OS GOARCH=$$ARCH go build $(LDFLAGS) -o $$OUTPUT ./cmd/speechmatics/; \
 	done
