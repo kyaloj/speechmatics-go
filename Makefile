@@ -77,7 +77,7 @@ clean: ## Remove build artifacts
 install-tools: ## Install development tools (golangci-lint, gosec, govulncheck)
 	@command -v golangci-lint >/dev/null 2>&1 || { \
 		echo "Installing golangci-lint..."; \
-		go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest; \
+		go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest; \
 	}
 	@command -v gosec >/dev/null 2>&1 || { \
 		echo "Installing gosec..."; \
