@@ -6,7 +6,47 @@ A Go client library and CLI for the [Speechmatics](https://www.speechmatics.com/
 [![Go Report Card](https://goreportcard.com/badge/github.com/jsgoecke/speechmatics-go)](https://goreportcard.com/report/github.com/jsgoecke/speechmatics-go)
 [![CI](https://github.com/jsgoecke/speechmatics-go/actions/workflows/ci.yml/badge.svg)](https://github.com/jsgoecke/speechmatics-go/actions/workflows/ci.yml)
 
-## Installation
+## CLI
+
+Pre-built binaries are available on the [Releases](https://github.com/jsgoecke/speechmatics-go/releases) page for:
+
+| Platform | Architecture |
+|----------|-------------|
+| Linux | amd64, arm64 |
+| macOS | amd64 (Intel), arm64 (Apple Silicon) |
+| Windows | amd64, arm64 |
+
+Download the binary for your platform, or install from source:
+
+```bash
+go install github.com/jsgoecke/speechmatics-go/cmd/speechmatics@latest
+```
+
+### CLI Quick Start
+
+```bash
+# Set your API key
+export SPEECHMATICS_API_KEY="your-api-key"
+
+# Batch: submit an audio file and wait for the transcript
+speechmatics batch submit --audio-file recording.wav --language en --wait
+
+# Batch: get transcript in different formats
+speechmatics batch transcript --job-id <id> --format text
+speechmatics batch transcript --job-id <id> --format srt
+
+# Real-time: stream audio over WebSocket
+speechmatics rt transcribe --audio-file recording.raw --language en --encoding pcm_s16le --sample-rate 16000
+
+# Feature discovery
+speechmatics features --language en --output json
+```
+
+See the [CLI Reference](#cli-reference) section below for full details.
+
+## Go Library
+
+### Installation
 
 ```bash
 go get github.com/jsgoecke/speechmatics-go
@@ -226,19 +266,9 @@ The JWT is cached and automatically refreshed before expiration.
 | `SPEECHMATICS_BATCH_URL` | Batch API base URL | `https://asr.api.speechmatics.com/v2` |
 | `SPEECHMATICS_RT_URL` | Real-time WebSocket URL | `wss://eu2.rt.speechmatics.com/v2` |
 
-## CLI
+## CLI Reference
 
-The Speechmatics CLI provides command-line access to batch transcription, real-time transcription, and feature discovery.
-
-### CLI Installation
-
-```bash
-go install github.com/jsgoecke/speechmatics-go/cmd/speechmatics@latest
-```
-
-### CLI Usage
-
-**Batch transcription:**
+### Batch Transcription
 
 ```bash
 # Submit a local audio file and wait for results
@@ -260,7 +290,7 @@ speechmatics batch list --limit 10
 speechmatics batch delete --job-id <id>
 ```
 
-**Real-time transcription:**
+### Real-Time Transcription
 
 ```bash
 # Transcribe a raw audio file
@@ -270,7 +300,7 @@ speechmatics rt transcribe --audio-file recording.raw --language en --encoding p
 cat audio.raw | speechmatics rt transcribe --language en --encoding pcm_s16le --sample-rate 16000
 ```
 
-**Feature discovery:**
+### Feature Discovery
 
 ```bash
 # List available features
@@ -280,7 +310,7 @@ speechmatics features
 speechmatics features --language en --output json
 ```
 
-### CLI Configuration
+### Configuration File
 
 Create a config file at `~/.speechmatics/config.yaml`:
 
@@ -290,14 +320,6 @@ batch_url: "https://asr.api.speechmatics.com/v2"
 rt_url: "wss://eu2.rt.speechmatics.com/v2"
 auth_mode: "apikey"
 ```
-
-### CLI Authentication
-
-Authentication is resolved in order of precedence:
-
-1. `--api-key` flag
-2. `SPEECHMATICS_API_KEY` environment variable
-3. Config file (`~/.speechmatics/config.yaml`)
 
 ### Global Flags
 
@@ -313,6 +335,8 @@ Authentication is resolved in order of precedence:
 | `--output` | Output format (`text`, `json`, `srt`) | `text` |
 | `--quiet` | Suppress non-essential output | `false` |
 | `--verbose` | Enable verbose/debug output | `false` |
+
+Authentication is resolved in order of precedence: `--api-key` flag > `SPEECHMATICS_API_KEY` env var > config file.
 
 ## Testing
 
@@ -345,7 +369,7 @@ make ci              # Full pipeline: lint, vet, security, test, build
 make lint            # Run golangci-lint
 make test            # Tests with race detector + coverage check (>= 80%)
 make build           # Build CLI binary with version from git
-make release         # Cross-compile for linux/darwin amd64/arm64
+make release         # Cross-compile for linux/darwin/windows amd64/arm64
 make clean           # Remove build artifacts
 ```
 
