@@ -54,7 +54,7 @@ func loadConfig(path string) (*Config, error) {
 		path = filepath.Join(home, ".speechmatics", "config.yaml")
 	}
 
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- config file path from user-provided CLI flag //nolint:gosec
 	if err != nil {
 		if os.IsNotExist(err) {
 			return &Config{}, nil

@@ -23,7 +23,7 @@ const (
 const (
 	EnvBatchURL = "SPEECHMATICS_BATCH_URL"
 	EnvRTURL    = "SPEECHMATICS_RT_URL"
-	EnvAPIKey   = "SPEECHMATICS_API_KEY"
+	EnvAPIKey   = "SPEECHMATICS_API_KEY" // #nosec G101 -- environment variable name, not a credential //nolint:gosec
 )
 
 // ConnectionSettings holds connection configuration for the Speechmatics API.
@@ -225,7 +225,7 @@ func (j *JWTAuth) GetToken(ctx context.Context) (string, error) {
 			Err:     err,
 		}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Read response body.
 	respBody, err := io.ReadAll(resp.Body)

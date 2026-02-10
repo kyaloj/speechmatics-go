@@ -71,7 +71,7 @@ func (c *BatchClient) doRequest(ctx context.Context, method, url string, body io
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		respBody, _ := io.ReadAll(resp.Body)
 		return nil, &APIError{
 			StatusCode: resp.StatusCode,
@@ -120,7 +120,7 @@ func (c *BatchClient) SubmitJob(ctx context.Context, config models.BatchJobConfi
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result struct {
 		ID string `json:"id"`
@@ -161,7 +161,7 @@ func (c *BatchClient) SubmitJobFromURL(ctx context.Context, config models.BatchJ
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result struct {
 		ID string `json:"id"`
@@ -180,7 +180,7 @@ func (c *BatchClient) GetJobStatus(ctx context.Context, jobID string) (*models.J
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result struct {
 		Job models.JobInfo `json:"job"`
@@ -202,7 +202,7 @@ func (c *BatchClient) GetTranscriptionResult(ctx context.Context, jobID string) 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result models.TranscriptResult
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -233,7 +233,7 @@ func (c *BatchClient) ListJobs(ctx context.Context, limit int, createdBefore str
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var result struct {
 		Jobs []models.JobInfo `json:"jobs"`
@@ -257,7 +257,7 @@ func (c *BatchClient) DeleteJob(ctx context.Context, jobID string, force bool) e
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	return nil
 }
@@ -271,7 +271,7 @@ func (c *BatchClient) GetTranscriptionText(ctx context.Context, jobID string) (s
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -290,7 +290,7 @@ func (c *BatchClient) GetTranscriptionSRT(ctx context.Context, jobID string) (st
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -306,15 +306,13 @@ func (c *BatchClient) GetFeatures(ctx context.Context) (*models.DiscoveryFeature
 	// Note: discovery endpoint uses /v1, not /v2
 	// We need to adjust the URL to use the base without /v2
 	baseURL := c.baseURL
-	if strings.HasSuffix(baseURL, "/v2") {
-		baseURL = baseURL[:len(baseURL)-3]
-	}
+	baseURL = strings.TrimSuffix(baseURL, "/v2")
 
 	resp, err := c.doRequest(ctx, "GET", baseURL+"/v1/discovery/features", nil, "")
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var features models.DiscoveryFeatures
 	if err := json.NewDecoder(resp.Body).Decode(&features); err != nil {

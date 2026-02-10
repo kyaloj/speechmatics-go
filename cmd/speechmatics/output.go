@@ -23,7 +23,7 @@ func outputJSON(v interface{}) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stdout, string(data))
+	_, _ = fmt.Fprintln(os.Stdout, string(data))
 	return nil
 }
 
@@ -55,14 +55,14 @@ func printTable(headers []string, rows [][]string) {
 	for i, h := range headers {
 		headerVals[i] = h
 	}
-	fmt.Fprintf(os.Stdout, fmtStr+"\n", headerVals...)
+	_, _ = fmt.Fprintf(os.Stdout, fmtStr+"\n", headerVals...)
 
 	// Print separator.
 	sepParts := make([]interface{}, len(widths))
 	for i, w := range widths {
 		sepParts[i] = strings.Repeat("-", w)
 	}
-	fmt.Fprintf(os.Stdout, fmtStr+"\n", sepParts...)
+	_, _ = fmt.Fprintf(os.Stdout, fmtStr+"\n", sepParts...)
 
 	// Print data rows.
 	for _, row := range rows {
@@ -74,7 +74,7 @@ func printTable(headers []string, rows [][]string) {
 				rowVals[i] = ""
 			}
 		}
-		fmt.Fprintf(os.Stdout, fmtStr+"\n", rowVals...)
+		_, _ = fmt.Fprintf(os.Stdout, fmtStr+"\n", rowVals...)
 	}
 }
 
@@ -112,13 +112,13 @@ func outputResult(v interface{}, textFn func()) {
 // on the same line. No trailing newline is emitted.
 func printPartial(text string) {
 	if isTerminal() {
-		fmt.Fprintf(os.Stdout, "\r%s", text)
+		_, _ = fmt.Fprintf(os.Stdout, "\r%s", text)
 	} else {
-		fmt.Fprint(os.Stdout, text)
+		_, _ = fmt.Fprint(os.Stdout, text)
 	}
 }
 
 // printFinal prints text for a real-time final transcript, followed by a newline.
 func printFinal(text string) {
-	fmt.Fprintln(os.Stdout, text)
+	_, _ = fmt.Fprintln(os.Stdout, text)
 }

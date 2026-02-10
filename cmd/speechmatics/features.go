@@ -50,7 +50,7 @@ func runFeatures(cmd *cobra.Command, args []string) error {
 	if langFilter != "" {
 		features = filterFeaturesByLanguage(features, langFilter)
 		if len(features.Batch) == 0 && len(features.Realtime) == 0 {
-			fmt.Fprintf(cmd.ErrOrStderr(), "No features found for language %q\n", langFilter)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "No features found for language %q\n", langFilter)
 		}
 	}
 

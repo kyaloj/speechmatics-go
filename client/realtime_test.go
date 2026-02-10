@@ -44,7 +44,7 @@ func setupMockWSServer(t *testing.T, handler func(conn *websocket.Conn)) (*httpt
 func TestRealTimeClient_Connect(t *testing.T) {
 	authHeaderReceived := make(chan string, 1)
 
-	server, wsURL := setupMockWSServer(t, func(conn *websocket.Conn) {
+	server, _ := setupMockWSServer(t, func(conn *websocket.Conn) {
 		// Keep connection open until server closes.
 		for {
 			_, _, err := conn.ReadMessage()
@@ -76,7 +76,7 @@ func TestRealTimeClient_Connect(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	wsURL = "ws" + strings.TrimPrefix(server.URL, "http")
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
 
 	auth := &mockAuth{token: "test-token"}
 	settings := ConnectionSettings{RealtimeURL: wsURL}
