@@ -261,6 +261,7 @@ The JWT is cached and automatically refreshed before expiration.
 | `client.ConnectionSettings` | Batch/realtime URLs, API key, env var fallback via `Resolve()` |
 | `client.APIKeyAuth` | Direct API key authentication |
 | `client.JWTAuth` | JWT exchange authentication with auto-refresh |
+| `client.NoAuth` | No authentication (for local appliance mode) |
 | `models.BatchJobConfig` | Top-level batch job config: type, transcription, notification |
 | `models.TranscriptionConfig` | Language, diarization, operating point, additional vocab, features |
 | `models.SentimentAnalysisConfig` | Enable sentiment analysis (empty struct pointer) |
@@ -278,6 +279,49 @@ The JWT is cached and automatically refreshed before expiration.
 | `SPEECHMATICS_API_KEY` | API key for authentication | (required) |
 | `SPEECHMATICS_BATCH_URL` | Batch API base URL | `https://asr.api.speechmatics.com/v2` |
 | `SPEECHMATICS_RT_URL` | Real-time WebSocket URL | `wss://eu2.rt.speechmatics.com/v2` |
+
+## Local Appliance
+
+The CLI and library support Speechmatics on-premise batch appliances running in HTTP mode. The appliance runs as a Docker container and does not require cloud authentication.
+
+### Running the Appliance
+
+```bash
+docker run -it \
+  -v /license/license.json:/license.json \
+  -v /config/config.json:/config.json \
+  -p 18000:18000 -p 8001:8001 \
+  speechmaticspublic.azurecr.io/batch-asr-transcriber-en:14.8.0 --run-mode http
+```
+
+### CLI Usage with Appliance
+
+```bash
+# Submit to a local appliance (no API key needed)
+speechmatics batch submit --appliance --batch-url http://127.0.0.1:18000/v2 \
+  --audio-file recording.wav --language en --wait
+```
+
+The `--appliance` flag:
+- Skips authentication (no API key required)
+- Generates client-side job IDs (alphanumeric)
+- Adds the `job_info` form field required by the appliance
+
+### Go Library Usage with Appliance
+
+```go
+settings := client.ConnectionSettings{
+    BatchURL: "http://127.0.0.1:18000/v2",
+}
+settings.Resolve()
+
+auth := &client.NoAuth{}
+bc := client.NewBatchClient(settings, auth)
+bc.ApplianceMode = true
+
+// Submit job -- job ID is generated client-side
+jobID, err := bc.SubmitJob(ctx, config, audioFile, "recording.wav")
+```
 
 ## CLI Reference
 
@@ -348,6 +392,7 @@ auth_mode: "apikey"
 | `--output` | Output format (`text`, `json`, `srt`) | `text` |
 | `--quiet` | Suppress non-essential output | `false` |
 | `--verbose` | Enable verbose/debug output | `false` |
+| `--appliance` | Use local appliance mode (batch commands) | `false` |
 
 Authentication is resolved in order of precedence: `--api-key` flag > `SPEECHMATICS_API_KEY` env var > config file.
 

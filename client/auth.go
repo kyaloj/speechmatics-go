@@ -86,6 +86,15 @@ type AuthProvider interface {
 	GetToken(ctx context.Context) (string, error)
 }
 
+// NoAuth is an AuthProvider for local appliance usage where no authentication is needed.
+// GetToken returns an empty string and nil error, causing the Authorization header to be skipped.
+type NoAuth struct{}
+
+// GetToken returns an empty string and nil error for unauthenticated local appliance access.
+func (n *NoAuth) GetToken(_ context.Context) (string, error) {
+	return "", nil
+}
+
 // APIKeyAuth is an AuthProvider that returns a static API key as the Bearer token.
 // If APIKey is empty, it falls back to the SPEECHMATICS_API_KEY environment variable.
 type APIKeyAuth struct {

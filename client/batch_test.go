@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -621,6 +622,140 @@ func TestBatchClient_APIError429(t *testing.T) {
 	}
 	if apiErr.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("expected status 429, got %d", apiErr.StatusCode)
+	}
+}
+
+func TestBatchClient_SubmitJob_ApplianceMode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Verify no Authorization header is present.
+		if auth := r.Header.Get("Authorization"); auth != "" {
+			t.Errorf("expected no Authorization header in appliance mode, got %q", auth)
+		}
+
+		// Verify method and path.
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST, got %s", r.Method)
+		}
+		if r.URL.Path != "/jobs" {
+			t.Errorf("expected /jobs, got %s", r.URL.Path)
+		}
+
+		// Parse multipart form.
+		contentType := r.Header.Get("Content-Type")
+		_, params, err := mime.ParseMediaType(contentType)
+		if err != nil {
+			t.Fatalf("failed to parse content type: %v", err)
+		}
+
+		reader := multipart.NewReader(r.Body, params["boundary"])
+
+		partNames := make(map[string]bool)
+		var jobInfoData []byte
+
+		for {
+			part, err := reader.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatalf("failed to read part: %v", err)
+			}
+			name := part.FormName()
+			partNames[name] = true
+
+			if name == "job_info" {
+				jobInfoData, err = io.ReadAll(part)
+				if err != nil {
+					t.Fatalf("failed to read job_info part: %v", err)
+				}
+			}
+		}
+
+		// Verify all 3 parts are present.
+		for _, expected := range []string{"config", "data_file", "job_info"} {
+			if !partNames[expected] {
+				t.Errorf("missing expected multipart field %q", expected)
+			}
+		}
+
+		// Verify job_info JSON has required fields.
+		if len(jobInfoData) > 0 {
+			var jobInfo map[string]interface{}
+			if err := json.Unmarshal(jobInfoData, &jobInfo); err != nil {
+				t.Fatalf("failed to parse job_info JSON: %v", err)
+			}
+			if _, ok := jobInfo["id"]; !ok {
+				t.Error("job_info missing 'id' field")
+			}
+			if _, ok := jobInfo["created_at"]; !ok {
+				t.Error("job_info missing 'created_at' field")
+			}
+			if _, ok := jobInfo["data_name"]; !ok {
+				t.Error("job_info missing 'data_name' field")
+			}
+		}
+
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"id": "ignored-server-id"})
+	}))
+	defer server.Close()
+
+	client := NewBatchClient(
+		ConnectionSettings{BatchURL: server.URL},
+		&NoAuth{},
+	)
+	client.ApplianceMode = true
+
+	config := models.BatchJobConfig{
+		Type: "transcription",
+		TranscriptionConfig: models.TranscriptionConfig{
+			Language: "en",
+		},
+	}
+
+	jobID, err := client.SubmitJob(context.Background(), config, strings.NewReader("fake-audio-data"), "test.wav")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Verify the returned job ID is 24 chars and alphanumeric.
+	if len(jobID) != 24 {
+		t.Errorf("expected job ID length 24, got %d", len(jobID))
+	}
+	matched, _ := regexp.MatchString(`^[a-z0-9]{24}$`, jobID)
+	if !matched {
+		t.Errorf("expected job ID to be lowercase alphanumeric, got %q", jobID)
+	}
+}
+
+func TestGenerateJobID(t *testing.T) {
+	idPattern := regexp.MustCompile(`^[a-z0-9]{24}$`)
+
+	id1, err := generateJobID()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(id1) != 24 {
+		t.Errorf("expected length 24, got %d", len(id1))
+	}
+	if !idPattern.MatchString(id1) {
+		t.Errorf("expected lowercase alphanumeric, got %q", id1)
+	}
+
+	id2, err := generateJobID()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(id2) != 24 {
+		t.Errorf("expected length 24, got %d", len(id2))
+	}
+	if !idPattern.MatchString(id2) {
+		t.Errorf("expected lowercase alphanumeric, got %q", id2)
+	}
+
+	// Two calls should produce different values.
+	if id1 == id2 {
+		t.Errorf("expected different IDs, both were %q", id1)
 	}
 }
 

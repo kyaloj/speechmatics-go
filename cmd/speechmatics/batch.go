@@ -71,6 +71,9 @@ func init() {
 	batchCmd.AddCommand(batchListCmd)
 	batchCmd.AddCommand(batchDeleteCmd)
 
+	// Appliance flag available to all batch subcommands.
+	batchCmd.PersistentFlags().BoolVar(&flagAppliance, "appliance", false, "Use local appliance mode (no auth, client-generated job IDs)")
+
 	// Submit flags.
 	sf := batchSubmitCmd.Flags()
 	sf.String("audio-file", "", "Path to the audio file to transcribe")
@@ -157,6 +160,7 @@ func runBatchSubmit(cmd *cobra.Command, args []string) error {
 	}
 
 	bc := client.NewBatchClient(settings, auth)
+	bc.ApplianceMode = flagAppliance
 
 	var jobID string
 

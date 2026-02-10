@@ -3,13 +3,16 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/jsgoecke/speechmatics-go/models"
 )
@@ -20,9 +23,10 @@ const defaultBatchURL = "https://asr.api.speechmatics.com/v2"
 // It submits audio files for asynchronous transcription and provides methods to
 // manage and retrieve job results.
 type BatchClient struct {
-	baseURL    string
-	auth       AuthProvider
-	httpClient *http.Client
+	baseURL       string
+	auth          AuthProvider
+	httpClient    *http.Client
+	ApplianceMode bool
 }
 
 // NewBatchClient creates a new BatchClient for submitting and managing batch
@@ -60,7 +64,9 @@ func (c *BatchClient) doRequest(ctx context.Context, method, url string, body io
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -80,6 +86,21 @@ func (c *BatchClient) doRequest(ctx context.Context, method, url string, body io
 	}
 
 	return resp, nil
+}
+
+// generateJobID generates a 24-character alphanumeric string for use as a
+// client-generated job ID when operating in appliance mode.
+func generateJobID() (string, error) {
+	const charset = "abcdefghijklmnopqrstuvwxyz0123456789"
+	result := make([]byte, 24)
+	for i := range result {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(charset))))
+		if err != nil {
+			return "", fmt.Errorf("failed to generate random job ID: %w", err)
+		}
+		result[i] = charset[n.Int64()]
+	}
+	return string(result), nil
 }
 
 // SubmitJob submits a batch transcription job with an audio file. It creates a
@@ -112,6 +133,34 @@ func (c *BatchClient) SubmitJob(ctx context.Context, config models.BatchJobConfi
 		return "", fmt.Errorf("failed to write audio data: %w", err)
 	}
 
+	// In appliance mode, generate a client-side job ID and add job_info part.
+	var applianceJobID string
+	if c.ApplianceMode {
+		applianceJobID, err = generateJobID()
+		if err != nil {
+			return "", err
+		}
+
+		jobInfo := map[string]interface{}{
+			"id":         applianceJobID,
+			"created_at": time.Now().UTC().Format(time.RFC3339),
+			"data_name":  filename,
+			"duration":   30,
+		}
+		jobInfoJSON, err := json.Marshal(jobInfo)
+		if err != nil {
+			return "", fmt.Errorf("failed to marshal job_info: %w", err)
+		}
+
+		jobInfoPart, err := writer.CreateFormField("job_info")
+		if err != nil {
+			return "", fmt.Errorf("failed to create job_info form field: %w", err)
+		}
+		if _, err := jobInfoPart.Write(jobInfoJSON); err != nil {
+			return "", fmt.Errorf("failed to write job_info: %w", err)
+		}
+	}
+
 	if err := writer.Close(); err != nil {
 		return "", fmt.Errorf("failed to close multipart writer: %w", err)
 	}
@@ -121,6 +170,11 @@ func (c *BatchClient) SubmitJob(ctx context.Context, config models.BatchJobConfi
 		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	// In appliance mode, return the client-generated job ID.
+	if c.ApplianceMode {
+		return applianceJobID, nil
+	}
 
 	var result struct {
 		ID string `json:"id"`

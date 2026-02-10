@@ -91,6 +91,17 @@ func TestConnectionSettings_Resolve_Defaults(t *testing.T) {
 	}
 }
 
+func TestNoAuth_GetToken(t *testing.T) {
+	auth := &NoAuth{}
+	token, err := auth.GetToken(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if token != "" {
+		t.Errorf("expected empty token, got %q", token)
+	}
+}
+
 func TestAPIKeyAuth_ExplicitKey(t *testing.T) {
 	auth := &APIKeyAuth{APIKey: "my-secret-key"}
 	token, err := auth.GetToken(context.Background())
