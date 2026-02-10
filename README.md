@@ -16,7 +16,20 @@ Pre-built binaries are available on the [Releases](https://github.com/jsgoecke/s
 | macOS | amd64 (Intel), arm64 (Apple Silicon) |
 | Windows | amd64, arm64 |
 
-Download the binary for your platform, or install from source:
+Download the binary for your platform, make it executable, and move it to your PATH:
+
+```bash
+chmod +x speechmatics-darwin-arm64
+sudo mv speechmatics-darwin-arm64 /usr/local/bin/speechmatics
+```
+
+**macOS Gatekeeper:** macOS quarantines downloaded binaries from unidentified developers. If you see *"cannot be opened because the developer cannot be verified"*, remove the quarantine attribute:
+
+```bash
+xattr -d com.apple.quarantine /usr/local/bin/speechmatics
+```
+
+Alternatively, install from source (requires Go 1.24+):
 
 ```bash
 go install github.com/jsgoecke/speechmatics-go/cmd/speechmatics@latest
