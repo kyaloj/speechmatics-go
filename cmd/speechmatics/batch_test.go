@@ -2742,3 +2742,96 @@ func TestFetchAndOutputTranscript_SRT(t *testing.T) {
 		t.Errorf("expected SRT transcript text in output, got: %q", output)
 	}
 }
+
+// ---------- Appliance mode tests ----------
+
+func TestRunBatchSubmit_ApplianceMode(t *testing.T) {
+	// Create a mock server that accepts POST /v2/jobs without checking auth.
+	var receivedAuthHeader string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedAuthHeader = r.Header.Get("Authorization")
+		if r.Method == http.MethodPost && r.URL.Path == "/v2/jobs" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "appliance-job-001"})
+			return
+		}
+		http.Error(w, "not found", http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	restore := saveAndClearFlags()
+	defer restore()
+
+	t.Setenv("SPEECHMATICS_API_KEY", "")
+	t.Setenv("SPEECHMATICS_BATCH_URL", "")
+	t.Setenv("SPEECHMATICS_RT_URL", "")
+
+	// Set appliance mode -- no API key needed.
+	flagAppliance = true
+	flagBatchURL = server.URL + "/v2"
+	flagConfig = "/tmp/nonexistent-speechmatics-config.yaml"
+	flagQuiet = true
+
+	// Create a temporary audio file.
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-audio-*.wav")
+	if err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+	_, _ = tmpFile.Write([]byte("fake audio data for appliance test"))
+	tmpFile.Close()
+
+	cmd := newTestSubmitCmd()
+	cmd.RunE = runBatchSubmit
+	_ = cmd.Flags().Set("language", "en")
+	_ = cmd.Flags().Set("audio-file", tmpFile.Name())
+
+	output := captureStdout(t, func() {
+		err := cmd.RunE(cmd, nil)
+		if err != nil {
+			t.Fatalf("runBatchSubmit with --appliance returned unexpected error: %v", err)
+		}
+	})
+
+	// Verify no Authorization header was sent (NoAuth).
+	if receivedAuthHeader != "" {
+		t.Errorf("expected no Authorization header in appliance mode, got %q", receivedAuthHeader)
+	}
+
+	// In appliance mode with quiet output, a client-generated job ID is printed.
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		t.Error("expected a job ID in output, got empty string")
+	}
+	// The client generates its own job ID in appliance mode, so it won't
+	// match the server response. Just verify it's a non-empty string.
+}
+
+func TestResolveAuth_ApplianceMode(t *testing.T) {
+	restore := saveAndClearFlags()
+	defer restore()
+
+	t.Setenv("SPEECHMATICS_API_KEY", "")
+	t.Setenv("SPEECHMATICS_BATCH_URL", "")
+	t.Setenv("SPEECHMATICS_RT_URL", "")
+
+	flagAppliance = true
+	flagBatchURL = "http://localhost:9000/v2"
+	flagConfig = "/tmp/nonexistent-speechmatics-config.yaml"
+
+	cfg := &Config{}
+	settings, auth, err := resolveAuth(cfg)
+	if err != nil {
+		t.Fatalf("resolveAuth returned unexpected error: %v", err)
+	}
+
+	// Auth should be NoAuth.
+	if _, ok := auth.(*client.NoAuth); !ok {
+		t.Errorf("expected *client.NoAuth, got %T", auth)
+	}
+
+	// Batch URL should be resolved.
+	if settings.BatchURL != "http://localhost:9000/v2" {
+		t.Errorf("expected BatchURL %q, got %q", "http://localhost:9000/v2", settings.BatchURL)
+	}
+}

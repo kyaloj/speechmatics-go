@@ -40,12 +40,14 @@ Go client library for the Speechmatics speech-to-text API v2.
 - `AuthProvider` interface with `GetToken(ctx) (string, error)`
 - `APIKeyAuth` -- returns API key directly as Bearer token, env var fallback
 - `JWTAuth` -- exchanges API key for JWT via management platform, RWMutex-cached, auto-refresh
+- `NoAuth` -- no authentication, for local appliance mode
 - `ConnectionSettings` -- batch/realtime URLs and API key with env var fallback and Resolve()
 
 ### Batch Client (client/batch.go)
 
 HTTP client for batch transcription. Uses AuthProvider for auth.
-- `SubmitJob` -- multipart POST to /v2/jobs with config JSON + audio file
+- `ApplianceMode` -- when true, generates client-side job IDs and adds `job_info` form field for local appliance
+- `SubmitJob` -- multipart POST to /v2/jobs with config JSON + audio file (+ job_info in appliance mode)
 - `SubmitJobFromURL` -- POST with fetch_data, no audio upload
 - `GetJobStatus` -- GET /v2/jobs/{id}, nested job response
 - `GetTranscriptionResult` -- GET /v2/jobs/{id}/transcript?format=json-v2

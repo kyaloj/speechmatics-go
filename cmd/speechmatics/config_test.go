@@ -324,27 +324,29 @@ func TestResolveAuth_MissingKey(t *testing.T) {
 // a restore function that must be deferred by the caller.
 func saveAndClearFlags() func() {
 	saved := struct {
-		apiKey   string
-		batchURL string
-		rtURL    string
-		authMode string
-		jwtTTL   int
-		jwtType  string
-		config   string
-		output   string
-		quiet    bool
-		verbose  bool
+		apiKey    string
+		batchURL  string
+		rtURL     string
+		authMode  string
+		jwtTTL    int
+		jwtType   string
+		config    string
+		output    string
+		quiet     bool
+		verbose   bool
+		appliance bool
 	}{
-		apiKey:   flagAPIKey,
-		batchURL: flagBatchURL,
-		rtURL:    flagRTURL,
-		authMode: flagAuthMode,
-		jwtTTL:   flagJWTTTL,
-		jwtType:  flagJWTType,
-		config:   flagConfig,
-		output:   flagOutput,
-		quiet:    flagQuiet,
-		verbose:  flagVerbose,
+		apiKey:    flagAPIKey,
+		batchURL:  flagBatchURL,
+		rtURL:     flagRTURL,
+		authMode:  flagAuthMode,
+		jwtTTL:    flagJWTTTL,
+		jwtType:   flagJWTType,
+		config:    flagConfig,
+		output:    flagOutput,
+		quiet:     flagQuiet,
+		verbose:   flagVerbose,
+		appliance: flagAppliance,
 	}
 
 	flagAPIKey = ""
@@ -357,6 +359,7 @@ func saveAndClearFlags() func() {
 	flagOutput = ""
 	flagQuiet = false
 	flagVerbose = false
+	flagAppliance = false
 
 	return func() {
 		flagAPIKey = saved.apiKey
@@ -369,6 +372,7 @@ func saveAndClearFlags() func() {
 		flagOutput = saved.output
 		flagQuiet = saved.quiet
 		flagVerbose = saved.verbose
+		flagAppliance = saved.appliance
 	}
 }
 

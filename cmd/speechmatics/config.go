@@ -90,6 +90,17 @@ func resolveString(flag, envVar string, configVal, defaultVal string) string {
 // configuration sources (flags, environment variables, config file). It
 // returns an error if no API key is available from any source.
 func resolveAuth(cfg *Config) (client.ConnectionSettings, client.AuthProvider, error) {
+	if flagAppliance {
+		batchURL := resolveString(flagBatchURL, "SPEECHMATICS_BATCH_URL", cfg.BatchURL, "")
+		rtURL := resolveString(flagRTURL, "SPEECHMATICS_RT_URL", cfg.RealtimeURL, "")
+		settings := client.ConnectionSettings{
+			BatchURL:    batchURL,
+			RealtimeURL: rtURL,
+		}
+		settings.Resolve()
+		return settings, &client.NoAuth{}, nil
+	}
+
 	apiKey := resolveString(flagAPIKey, "SPEECHMATICS_API_KEY", cfg.APIKey, "")
 	batchURL := resolveString(flagBatchURL, "SPEECHMATICS_BATCH_URL", cfg.BatchURL, "")
 	rtURL := resolveString(flagRTURL, "SPEECHMATICS_RT_URL", cfg.RealtimeURL, "")

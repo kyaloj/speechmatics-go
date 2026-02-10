@@ -24,6 +24,7 @@ var (
 	flagOutput    string
 	flagQuiet     bool
 	flagVerbose   bool
+	flagAppliance bool
 )
 
 // rootCmd is the base command for the speechmatics CLI.
