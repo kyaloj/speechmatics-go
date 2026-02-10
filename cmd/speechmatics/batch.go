@@ -161,11 +161,11 @@ func runBatchSubmit(cmd *cobra.Command, args []string) error {
 	var jobID string
 
 	if audioFile != "" {
-		f, err := os.Open(audioFile)
+		f, err := os.Open(audioFile) // #nosec G304 -- file path from user-provided CLI flag //nolint:gosec
 		if err != nil {
 			return fmt.Errorf("opening audio file: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		filename := filepath.Base(audioFile)
 		printVerboseLog("Submitting job with audio file: %s", filename)

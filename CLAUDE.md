@@ -9,6 +9,18 @@ Always use agent teams (parallel subagents via the Task tool) when working in th
 ## Build & Test Commands
 
 ```bash
+# Makefile targets (preferred)
+make ci                                # Full pipeline: lint, vet, security, test, build
+make lint                              # Run golangci-lint
+make vet                               # Run go vet
+make security                          # Run gosec + govulncheck
+make test                              # Tests with race detector + coverage threshold
+make build                             # Build CLI binary with version from git
+make release                           # Cross-compile for linux/darwin amd64/arm64
+make clean                             # Remove build artifacts
+make install-tools                     # Install golangci-lint, gosec, govulncheck
+
+# Direct Go commands
 go test ./...                          # Run all tests
 go test -v ./client                    # Run client tests with verbose output
 go test -v -run TestBatchClient ./client  # Run a single test

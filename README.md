@@ -1,13 +1,10 @@
 # speechmatics-go
 
-A Go client library for the [Speechmatics](https://www.speechmatics.com/) speech-to-text API v2, supporting both batch and real-time transcription.
+A Go client library and CLI for the [Speechmatics](https://www.speechmatics.com/) speech-to-text API v2. Use it as a Go package for batch and real-time transcription, or as a standalone command-line tool.
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/jsgoecke/speechmatics-go.svg)](https://pkg.go.dev/github.com/jsgoecke/speechmatics-go)
 [![Go Report Card](https://goreportcard.com/badge/github.com/jsgoecke/speechmatics-go)](https://goreportcard.com/report/github.com/jsgoecke/speechmatics-go)
-
-## Phoenix Architecture
-
-This library follows the [Phoenix Architecture](https://jasongoecke.substack.com/p/the-ashes-have-intent-phoenix-architecture) pattern -- rising from the ashes of a non-functional initial implementation through specification-driven TDD to a correct, production-ready client. Rather than preserving legacy code, the specification captures intent and the implementation was regenerated from scratch with independent correctness evaluation against the real Speechmatics API. The most durable systems are built from code that is meant to die; the ashes have intent.
+[![CI](https://github.com/jsgoecke/speechmatics-go/actions/workflows/ci.yml/badge.svg)](https://github.com/jsgoecke/speechmatics-go/actions/workflows/ci.yml)
 
 ## Installation
 
@@ -340,11 +337,23 @@ go vet ./...               # Static analysis
 
 This project is licensed under the MIT License -- see the [LICENSE](LICENSE) file for details.
 
+## Development
+
+```bash
+make install-tools   # Install golangci-lint, gosec, govulncheck
+make ci              # Full pipeline: lint, vet, security, test, build
+make lint            # Run golangci-lint
+make test            # Tests with race detector + coverage check (>= 80%)
+make build           # Build CLI binary with version from git
+make release         # Cross-compile for linux/darwin amd64/arm64
+make clean           # Remove build artifacts
+```
+
 ## Changelog
 
 ### v2.0.0 (Breaking Rewrite)
 
-Complete rewrite of the Speechmatics Go client following the [Phoenix Architecture](https://jasongoecke.substack.com/p/the-ashes-have-intent-phoenix-architecture) pattern.
+Complete rewrite of the Speechmatics Go client.
 
 #### Breaking Changes
 - Removed old `Client` type with fictional OAuth authentication

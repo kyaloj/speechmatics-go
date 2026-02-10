@@ -181,7 +181,7 @@ func runRTTranscribe(cmd *cobra.Command, args []string) error {
 	// Start recognition.
 	printStatus("Starting recognition (language=%s)...", language)
 	if err := rtc.StartRecognition(ctx, audioFormat, rtConfig); err != nil {
-		rtc.Close()
+		_ = rtc.Close()
 		return fmt.Errorf("starting recognition: %w", err)
 	}
 
@@ -189,12 +189,12 @@ func runRTTranscribe(cmd *cobra.Command, args []string) error {
 	var audioReader io.Reader
 	audioFile, _ := cmd.Flags().GetString("audio-file")
 	if audioFile != "" {
-		f, err := os.Open(audioFile)
+		f, err := os.Open(audioFile) // #nosec G304 -- file path from user-provided CLI flag //nolint:gosec
 		if err != nil {
-			rtc.Close()
+			_ = rtc.Close()
 			return fmt.Errorf("opening audio file: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		audioReader = f
 		printStatus("Streaming audio from %s...", audioFile)
 	} else {
@@ -240,14 +240,14 @@ func runRTTranscribe(cmd *cobra.Command, args []string) error {
 
 	// Wait for streaming to complete.
 	if err := <-streamDone; err != nil {
-		rtc.Close()
+		_ = rtc.Close()
 		return err
 	}
 
 	// Signal end of audio stream.
 	printVerboseLog("Sending EndOfStream...")
 	if err := rtc.SendEndOfStream(); err != nil {
-		rtc.Close()
+		_ = rtc.Close()
 		return fmt.Errorf("sending end of stream: %w", err)
 	}
 
