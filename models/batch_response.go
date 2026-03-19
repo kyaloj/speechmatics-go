@@ -1,5 +1,7 @@
 package models
 
+import "encoding/json"
+
 // TranscriptResult represents the top-level response from the Speechmatics
 // batch transcription API. It contains the transcript results along with
 // optional enrichments such as sentiment analysis, topics, chapters,
@@ -192,8 +194,57 @@ type Topics struct {
 	Segments []TopicSegment `json:"segments,omitempty"`
 
 	// Summary maps each detected topic name to the number of segments
-	// it appears in.
+	// it appears in. Speechmatics may return this as map[string]int (older
+	// versions) or map[string]object (v14.8.0+). The custom UnmarshalJSON
+	// handles both formats transparently.
 	Summary map[string]int `json:"summary,omitempty"`
+}
+
+// topicsRaw is used internally for flexible unmarshaling of Topics.
+type topicsRaw struct {
+	Segments []TopicSegment                `json:"segments,omitempty"`
+	Summary  map[string]json.RawMessage    `json:"summary,omitempty"`
+}
+
+// UnmarshalJSON handles both old (map[string]int) and new (map[string]object)
+// formats for the topics summary field. Older Speechmatics versions return
+// {"topic": count}, newer versions return {"topic": {"count": n, ...}}.
+func (t *Topics) UnmarshalJSON(data []byte) error {
+	var raw topicsRaw
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	t.Segments = raw.Segments
+	t.Summary = make(map[string]int, len(raw.Summary))
+
+	for topicName, val := range raw.Summary {
+		// Try int first (old format: "Greetings": 1)
+		var count int
+		if err := json.Unmarshal(val, &count); err == nil {
+			t.Summary[topicName] = count
+			continue
+		}
+
+		// Try object (new format: "Greetings": {"count": 3, ...})
+		var obj map[string]interface{}
+		if err := json.Unmarshal(val, &obj); err == nil {
+			if c, ok := obj["count"]; ok {
+				if n, ok := c.(float64); ok {
+					t.Summary[topicName] = int(n)
+					continue
+				}
+			}
+			// Object without count field — topic was detected, default to 1
+			t.Summary[topicName] = 1
+			continue
+		}
+
+		// Unknown format — default to 1
+		t.Summary[topicName] = 1
+	}
+
+	return nil
 }
 
 // TopicSegment represents topic detection for a single segment of transcript text.

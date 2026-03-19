@@ -984,3 +984,83 @@ func TestTranscriptResult_MarshalRoundTrip(t *testing.T) {
 		t.Errorf("Summary.Content = %v, want %q", decoded.Summary, "A round trip test.")
 	}
 }
+
+// --- Topics.Summary flexible parsing tests ---
+
+func TestTopics_UnmarshalJSON_OldIntFormat(t *testing.T) {
+	input := `{"segments":[],"summary":{"Greetings":1,"Introduction":2}}`
+	var topics Topics
+	if err := json.Unmarshal([]byte(input), &topics); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if topics.Summary["Greetings"] != 1 {
+		t.Errorf("Greetings = %d, want 1", topics.Summary["Greetings"])
+	}
+	if topics.Summary["Introduction"] != 2 {
+		t.Errorf("Introduction = %d, want 2", topics.Summary["Introduction"])
+	}
+}
+
+func TestTopics_UnmarshalJSON_NewObjectWithCount(t *testing.T) {
+	input := `{"segments":[],"summary":{"Greetings":{"count":3},"Support":{"count":5}}}`
+	var topics Topics
+	if err := json.Unmarshal([]byte(input), &topics); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if topics.Summary["Greetings"] != 3 {
+		t.Errorf("Greetings = %d, want 3", topics.Summary["Greetings"])
+	}
+	if topics.Summary["Support"] != 5 {
+		t.Errorf("Support = %d, want 5", topics.Summary["Support"])
+	}
+}
+
+func TestTopics_UnmarshalJSON_NewObjectWithoutCount(t *testing.T) {
+	input := `{"segments":[],"summary":{"Greetings":{"confidence":0.9}}}`
+	var topics Topics
+	if err := json.Unmarshal([]byte(input), &topics); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if topics.Summary["Greetings"] != 1 {
+		t.Errorf("Greetings = %d, want 1 (default)", topics.Summary["Greetings"])
+	}
+}
+
+func TestTopics_UnmarshalJSON_EmptySummary(t *testing.T) {
+	input := `{"segments":[],"summary":{}}`
+	var topics Topics
+	if err := json.Unmarshal([]byte(input), &topics); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(topics.Summary) != 0 {
+		t.Errorf("len(Summary) = %d, want 0", len(topics.Summary))
+	}
+}
+
+func TestTopics_UnmarshalJSON_NullSummary(t *testing.T) {
+	input := `{"segments":[]}`
+	var topics Topics
+	if err := json.Unmarshal([]byte(input), &topics); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(topics.Summary) != 0 {
+		t.Errorf("len(Summary) = %d, want 0", len(topics.Summary))
+	}
+}
+
+func TestTopics_UnmarshalJSON_MixedFormats(t *testing.T) {
+	input := `{"segments":[],"summary":{"A":2,"B":{"count":5},"C":{"other":"data"}}}`
+	var topics Topics
+	if err := json.Unmarshal([]byte(input), &topics); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if topics.Summary["A"] != 2 {
+		t.Errorf("A = %d, want 2", topics.Summary["A"])
+	}
+	if topics.Summary["B"] != 5 {
+		t.Errorf("B = %d, want 5", topics.Summary["B"])
+	}
+	if topics.Summary["C"] != 1 {
+		t.Errorf("C = %d, want 1 (default)", topics.Summary["C"])
+	}
+}
